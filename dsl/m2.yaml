@@ -1,0 +1,16 @@
+behaviors:
+  PayOrder:
+    target: Order
+    preconditions:
+      - status == OrderStatus.DRAFT
+      - totalAmount > 0
+      - payerName != null
+    postconditions:
+      - status == OrderStatus.PAID
+    emits:
+      - OrderPaidEvent
+  ViewOrder:
+    target: Order
+    preconditions: []
+    postconditions: []
+    emits: []

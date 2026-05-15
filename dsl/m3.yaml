@@ -1,0 +1,5 @@
+rules:
+  DiscountRule:
+    input: Order
+    output: BigDecimal
+    expression: "order.totalAmount > 100 ? order.totalAmount * 0.1 : 0"

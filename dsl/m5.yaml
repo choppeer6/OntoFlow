@@ -1,0 +1,6 @@
+actors:
+  Customer:
+    permissions:
+      - PayOrder
+      - DiscountRule
+      - ViewOrder

@@ -1,0 +1,6 @@
+scenarios:
+  OrderFlow:
+    steps:
+      - PayOrder
+    compensation:
+      - RefundPayment

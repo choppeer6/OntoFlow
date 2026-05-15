@@ -1,0 +1,16 @@
+entities:
+  Order:
+    attributes:
+      id: Long
+      status: OrderStatus
+      totalAmount: BigDecimal
+      createdAt: Instant
+      payerName: String
+    lifecycle:
+      states:
+        - DRAFT
+        - PAID
+        - SHIPPED
+    constraints:
+      - totalAmount >= 0
+      - payerName != null
