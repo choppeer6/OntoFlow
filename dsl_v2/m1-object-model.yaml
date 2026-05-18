@@ -1,0 +1,96 @@
+model_type: OBJECT
+version: "1.0"
+domain: "订单管理"
+
+entities:
+  - id: ORD-001
+    name: 订单
+    alias: Order
+    lifecycle: [草稿, 待支付, 已支付, 已发货, 已完成, 已取消]
+    attributes:
+      - name: orderId
+        label: 订单号
+        type: String
+        required: true
+        unique: true
+      - name: status
+        label: 订单状态
+        type: Enum
+        enumValues: [草稿, 待支付, 已支付, 已发货, 已完成, 已取消]
+      - name: totalAmount
+        label: 订单总额
+        type: Decimal
+        required: true
+    constraints:
+      - constraintType: CHECK
+        scope: ENTITY
+        expression: "totalAmount >= 0"
+        violationMessage: 订单总额不能为负数
+
+  - id: ORD-002
+    name: 订单明细
+    alias: OrderItem
+    attributes:
+      - name: itemId
+        label: 明细ID
+        type: String
+        required: true
+        unique: true
+      - name: productId
+        label: 商品ID
+        type: Reference
+        refEntity: PRD-001
+        refCardinality: ONE_TO_MANY
+      - name: quantity
+        label: 数量
+        type: Integer
+        required: true
+      - name: unitPrice
+        label: 单价
+        type: Decimal
+        required: true
+    constraints:
+      - constraintType: CHECK
+        scope: ENTITY
+        expression: "quantity > 0 AND unitPrice >= 0"
+        violationMessage: 数量必须大于0，单价不能为负数
+
+  - id: PRD-001
+    name: 商品
+    alias: Product
+    attributes:
+      - name: id
+        label: 商品ID
+        type: String
+        required: true
+        unique: true
+    constraints: []
+
+  - id: INV-001
+    name: 库存
+    alias: Inventory
+    attributes:
+      - name: productId
+        label: 商品ID
+        type: String
+        required: true
+        unique: true
+      - name: availableQty
+        label: 可用数量
+        type: Integer
+      - name: lockedQty
+        label: 锁定数量
+        type: Integer
+    constraints: []
+
+relations:
+  - id: REL-001
+    type: COMPOSITION
+    sourceEntity: ORD-001
+    targetEntity: ORD-002
+    sourceRole: 所属订单
+    targetRole: 订单明细
+    sourceCardinality: ONE
+    targetCardinality: ONE_OR_MORE
+    inverseOf: REL-001-INV
+    cascadeDelete: true

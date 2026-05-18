@@ -1,0 +1,51 @@
+🚀 运行生成与验证流水线 (尝试 1/4)...
+🤖 发现需要补全逻辑的文件: PayOrderCompensation.java，正在调用 LLM...
+✅ PayOrderCompensation.java 补全成功。
+🤖 发现需要补全逻辑的文件: OrderService.java，正在调用 LLM...
+✅ OrderService.java 补全成功。
+❌ 编译失败，准备进入自愈逻辑。
+
+🛠️ 启动外部自愈循环 第 1 次修复...
+DEBUG: apply_self_healing called with count=0
+⚠️ 自愈 Agent 未能产生有效修复，停止重试。
+{
+  "success": false,
+  "data": {
+    "project_dir": "generated\\demo-app",
+    "tasks_executed": [
+      "T1:entity:Order",
+      "T3:behavior:PayOrder",
+      "T4:behavior:ViewOrder",
+      "T5:rule:DiscountRule",
+      "T6:scenario:OrderFlow",
+      "T7:actor:Customer",
+      "T8:compensation:PayOrder",
+      "T9:quality:PayOrder"
+    ],
+    "generated_files": [
+      "pom.xml",
+      "com/example/demo/DemoApplication.java",
+      "resources/application.yml",
+      "domain/OrderStatus.java",
+      "domain/Order.java",
+      "service/OrderService.java",
+      "rule/DiscountRule.java",
+      "workflow/OrderFlowOrchestrator.java",
+      "security/CustomerPermissions.java",
+      "compensation/PayOrderCompensation.java",
+      "quality/PayOrderQualityProfile.java"
+    ],
+    "verification_exit_code": 1,
+    "graph_errors": [
+      "[verification] Maven compile failed (exit=1)"
+    ]
+  },
+  "errors": [
+    {
+      "code": "GRAPH_ERROR",
+      "stage": "graph",
+      "message": "[verification] Maven compile failed (exit=1)",
+      "details": {}
+    }
+  ]
+}

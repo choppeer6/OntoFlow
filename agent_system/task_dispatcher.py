@@ -9,8 +9,10 @@ from agent_system.project_layout import GeneratedArtifact, ProjectLayout
 from agent_system.workers.actor_worker import ActorWorker
 from agent_system.workers.behavior_worker import BehaviorWorker
 from agent_system.workers.compensation_worker import CompensationWorker
+from agent_system.workers.controller_worker import ControllerWorker
 from agent_system.workers.entity_worker import EntityWorker
 from agent_system.workers.quality_worker import QualityWorker
+from agent_system.workers.repository_worker import RepositoryWorker
 from agent_system.workers.rule_worker import RuleWorker
 from agent_system.workers.scenario_worker import ScenarioWorker
 
@@ -34,6 +36,8 @@ class TaskDispatcher:
         self.actor_worker = ActorWorker(context.layout.base_package)
         self.compensation_worker = CompensationWorker(context.layout.base_package)
         self.quality_worker = QualityWorker(context.layout.base_package)
+        self.repository_worker = RepositoryWorker(context.layout.base_package)
+        self.controller_worker = ControllerWorker(context.layout.base_package)
 
         # 记录已为哪些 target entity 生成过 Service，避免同 target 多 Behavior 重复写文件
         self._generated_service_targets: set[str] = set()
@@ -58,6 +62,10 @@ class TaskDispatcher:
             return self._execute_compensation_task(task)
         if task.type == "quality":
             return self._execute_quality_task(task)
+        if task.type == "repository":
+            return self._execute_repository_task(task)
+        if task.type == "controller":
+            return self._execute_controller_task(task)
         raise ValueError(f"Unsupported task type: {task.type}")
 
     def _execute_entity_task(self, task: PlannerTask) -> list[GeneratedArtifact]:
@@ -152,5 +160,44 @@ class TaskDispatcher:
         relative_path, content = self.quality_worker.build_quality_artifact(
             task.target,
             quality,
+        )
+        return [GeneratedArtifact(relative_path=relative_path, content=content)]
+
+    def _execute_repository_task(self, task: PlannerTask) -> list[GeneratedArtifact]:
+        entity = self.context.project_model.m1.entities.get(task.target)
+        if not entity:
+            raise ValueError(f"Unknown entity task target for repository: {task.target}")
+
+        relative_path, content = self.repository_worker.build_repository_artifact(
+            task.target,
+            entity,
+        )
+        return [GeneratedArtifact(relative_path=relative_path, content=content)]
+
+    def _execute_controller_task(self, task: PlannerTask) -> list[GeneratedArtifact]:
+        entity = self.context.project_model.m1.entities.get(task.target)
+        if not entity:
+            raise ValueError(f"Unknown entity task target for controller: {task.target}")
+
+        # 找出相关的 behaviors
+        behaviors = {}
+        for b_name, b_model in self.context.project_model.m2.behaviors.items():
+            if b_model.target == task.target:
+                behaviors[b_name] = b_model
+                
+        # 找出相关的 scenarios
+        scenarios = {}
+        for s_name, s_model in self.context.project_model.m4.scenarios.items():
+            if s_model.steps:
+                first_b = self.context.project_model.m2.behaviors.get(s_model.steps[0])
+                if first_b and first_b.target == task.target:
+                    scenarios[s_name] = s_model
+
+        relative_path, content = self.controller_worker.build_controller_artifact(
+            task.target,
+            entity,
+            behaviors,
+            scenarios,
+            self.gen_ctx,
         )
         return [GeneratedArtifact(relative_path=relative_path, content=content)]

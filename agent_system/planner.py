@@ -72,6 +72,7 @@ def build_tasks(project_model: ProjectModel) -> list[PlannerTask]:
     task_ids_by_rule: dict[str, str] = {}
     task_ids_by_scenario: dict[str, str] = {}
     task_ids_by_compensation: dict[str, str] = {}
+    task_ids_by_repository: dict[str, str] = {}
     next_id = 1
 
     for entity_name in project_model.m1.entities.keys():
@@ -84,6 +85,19 @@ def build_tasks(project_model: ProjectModel) -> list[PlannerTask]:
             )
         )
         task_ids_by_entity[entity_name] = task_id
+        next_id += 1
+        
+        # 为每个 entity 生成一个 repository 任务
+        repo_task_id = f"T{next_id}"
+        tasks.append(
+            PlannerTask(
+                id=repo_task_id,
+                type="repository",
+                target=entity_name,
+                depends_on=[task_id],
+            )
+        )
+        task_ids_by_repository[entity_name] = repo_task_id
         next_id += 1
 
     for behavior_name, behavior in project_model.m2.behaviors.items():
@@ -189,6 +203,37 @@ def build_tasks(project_model: ProjectModel) -> list[PlannerTask]:
                 id=f"T{next_id}",
                 type="quality",
                 target=quality_name,
+                depends_on=list(dict.fromkeys(depends_on)),
+            )
+        )
+        next_id += 1
+
+    # 在所有任务生成完毕后，为每个 entity 追加一个 controller 任务
+    for entity_name in project_model.m1.entities.keys():
+        depends_on = []
+        if entity_name in task_ids_by_entity:
+            depends_on.append(task_ids_by_entity[entity_name])
+        if entity_name in task_ids_by_repository:
+            depends_on.append(task_ids_by_repository[entity_name])
+            
+        # 依赖与该实体相关的所有 behavior
+        for b_name, behavior in project_model.m2.behaviors.items():
+            if behavior.target == entity_name and b_name in task_ids_by_behavior:
+                depends_on.append(task_ids_by_behavior[b_name])
+                
+        # 依赖与该实体相关的所有 scenario (以第一个 step 的 target 为准)
+        for s_name, scenario in project_model.m4.scenarios.items():
+            if scenario.steps:
+                first_step = scenario.steps[0]
+                first_b = project_model.m2.behaviors.get(first_step)
+                if first_b and first_b.target == entity_name and s_name in task_ids_by_scenario:
+                    depends_on.append(task_ids_by_scenario[s_name])
+                    
+        tasks.append(
+            PlannerTask(
+                id=f"T{next_id}",
+                type="controller",
+                target=entity_name,
                 depends_on=list(dict.fromkeys(depends_on)),
             )
         )

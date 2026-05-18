@@ -24,6 +24,7 @@ class BehaviorModel(BaseModel):
     preconditions: List[str] = Field(default_factory=list)
     postconditions: List[str] = Field(default_factory=list)
     emits: List[str] = Field(default_factory=list)
+    custom_logic: str | None = None
 
 
 class M2Model(BaseModel):

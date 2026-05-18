@@ -161,6 +161,9 @@ def translate_rule_expression(
     返回可以直接放入 `return ...;` 的字符串，或 None（表示无法翻译，调用方降级为注释）。
     """
     expr = expr.strip()
+    if "IF " in expr.upper() or "THEN" in expr.upper():
+        return None
+        
     is_bigdecimal = (output_type == "BigDecimal")
 
     # 尝试解析三目表达式 condition ? then : else

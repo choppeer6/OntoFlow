@@ -78,6 +78,30 @@ class IntegrationService:
 
         return result
 
+    def prepare_dirs(
+        self,
+        output_dir: Path,
+        layout: ProjectLayout,
+    ) -> tuple[Path, Path, Path]:
+        """计算并创建项目目录结构，返回 (project_dir, java_root, resources_root)。"""
+        project_dir = output_dir
+        java_root = project_dir / "src" / "main" / "java" / Path(layout.package_path)
+        resources_root = project_dir / "src" / "main" / "resources"
+        self._ensure_directories(java_root, resources_root)
+        return project_dir, java_root, resources_root
+
+    def write_base_files(
+        self,
+        project_dir: Path,
+        java_root: Path,
+        resources_root: Path,
+        layout: ProjectLayout,
+    ) -> None:
+        """写入 pom.xml、DemoApplication.java、application.yml 三个基础文件。"""
+        self._write_file(project_dir / "pom.xml", self.render_pom(layout))
+        self._write_file(java_root / "DemoApplication.java", self.render_application(layout.base_package))
+        self._write_file(resources_root / "application.yml", self.render_application_yml(layout))
+
     def _ensure_directories(self, java_root: Path, resources_root: Path) -> None:
         for path in [
             java_root / "domain",
@@ -125,7 +149,7 @@ class IntegrationService:
     <dependencies>
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter</artifactId>
+            <artifactId>spring-boot-starter-web</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>

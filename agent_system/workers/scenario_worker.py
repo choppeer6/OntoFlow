@@ -20,7 +20,8 @@ class ScenarioWorker:
         scenario: ScenarioModel,
         ctx: "GenerationContext | None" = None,
     ) -> tuple[str, str]:
-        class_name = f"{scenario_name}Orchestrator"
+        safe_name = scenario_name.replace("-", "_")
+        class_name = f"{safe_name}Orchestrator"
         return (
             f"workflow/{class_name}.java",
             self.render_scenario(class_name, scenario_name, scenario, ctx),
@@ -53,7 +54,8 @@ class ScenarioWorker:
         compensation_doc = write_doc_block("Compensation", scenario.compensation)
         docs = "".join(part for part in [steps_doc, compensation_doc] if part)
 
-        method_name = lower_camel_case(scenario_name)
+        safe_name = scenario_name.replace("-", "_")
+        method_name = lower_camel_case(safe_name)
 
         # --- 构造注入字段 ---
         fields_block = self._render_fields(step_infos, comp_classes)

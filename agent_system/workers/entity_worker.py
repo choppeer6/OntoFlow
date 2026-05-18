@@ -12,6 +12,7 @@ from agent_system.workers.common import (
     resolve_enum_name,
     resolve_table_name,
     write_constraints_doc,
+    normalize_java_type,
 )
 
 
@@ -42,7 +43,8 @@ public enum {enum_name} {{
         fields: list[str] = []
         methods: list[str] = []
 
-        for field_name, field_type in entity.attributes.items():
+        for field_name, raw_field_type in entity.attributes.items():
+            field_type = normalize_java_type(raw_field_type)
             if field_type in JAVA_TYPE_IMPORTS:
                 imports.add(JAVA_TYPE_IMPORTS[field_type])
             if field_name == "status" and entity.lifecycle.states:

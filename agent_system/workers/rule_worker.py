@@ -12,9 +12,11 @@ class RuleWorker:
     base_package: str
 
     def build_rule_artifact(self, rule_name: str, rule: RuleModel) -> tuple[str, str]:
-        return (f"rule/{rule_name}.java", self.render_rule(rule_name, rule))
+        safe_name = rule_name.replace("-", "_")
+        return (f"rule/{safe_name}.java", self.render_rule(rule_name, rule))
 
     def render_rule(self, rule_name: str, rule: RuleModel) -> str:
+        safe_name = rule_name.replace("-", "_")
         output_type = normalize_java_type(rule.output)
         imports: set[str] = {
             f"{self.base_package}.domain.{rule.input}",
@@ -48,7 +50,7 @@ class RuleWorker:
 {imports_block}
 
 @Component
-public class {rule_name} {{
+public class {safe_name} {{
 
 {expression_doc}    public {output_type} evaluate({rule.input} input) {{
         if (input == null) {{

@@ -6,6 +6,12 @@ import site
 import sys
 from pathlib import Path
 
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
+
 CURRENT_FILE = Path(__file__).resolve()
 PROJECT_ROOT = CURRENT_FILE.parent.parent
 VENDOR_DIR = PROJECT_ROOT / ".vendor"
@@ -26,10 +32,10 @@ from agent_system.verification_service import VerificationService
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="OntoAgent generator CLI")
+    parser = argparse.ArgumentParser(description="OntoAgent — AI-driven multi-agent software generation platform")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    generate_parser = subparsers.add_parser("generate", help="Generate a Spring Boot project from DSL")
+    generate_parser = subparsers.add_parser("generate", help="Generate a Spring Boot skeleton project from DSL (skips LLM logic)")
     generate_parser.add_argument("--dsl-dir", default="dsl", help="Directory containing DSL files")
     generate_parser.add_argument("--output-dir", default="generated/demo-app", help="Directory for generated project")
     generate_parser.add_argument("--base-package", default="com.example.demo", help="Base Java package")
@@ -39,7 +45,7 @@ def build_parser() -> argparse.ArgumentParser:
     plan_parser = subparsers.add_parser("plan", help="Preview planner tasks for the current DSL")
     plan_parser.add_argument("--dsl-dir", default="dsl", help="Directory containing DSL files")
 
-    graph_parser = subparsers.add_parser("graph", help="Run generation via LangGraph pipeline")
+    graph_parser = subparsers.add_parser("graph", help="Run the full LLM Agent pipeline via LangGraph (skeleton + LLM synthesis + verification + self-healing)")
     graph_parser.add_argument("--dsl-dir", default="dsl", help="Directory containing DSL files")
     graph_parser.add_argument("--output-dir", default="generated/demo-app", help="Directory for generated project")
     graph_parser.add_argument("--base-package", default="com.example.demo", help="Base Java package")

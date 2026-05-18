@@ -1,0 +1,55 @@
+model_type: RULE
+version: "1.0"
+domain: "订单管理"
+
+rules:
+  - id: RULE-PAY-001
+    name: 支付金额一致性验证
+    ruleType: VALIDATION
+    description: 验证支付金额与订单总额一致，允许误差0.01元
+    inputParams:
+      - name: paymentAmount
+        type: Decimal
+        sourceField: Payment.amount
+      - name: orderAmount
+        type: Decimal
+        sourceField: Order.totalAmount
+    outputType: Boolean
+    expression: |
+      ABS(paymentAmount - orderAmount) <= 0.01
+    version: "1.2"
+    reusedBy:
+      - Order_ConfirmPayment
+      - Payment_Reconcile
+
+  - id: RULE-SHIP-001
+    name: 运费计算规则
+    ruleType: CALCULATION
+    description: 根据包裹重量和目的地区域计算运费
+    inputParams:
+      - name: weight
+        type: Decimal
+      - name: destRegion
+        type: String
+    outputType: Decimal
+    expression: |
+      IF destRegion IN ['华东', '华南'] THEN
+        IF weight <= 1 THEN 8 ELSE 8 + (weight - 1) * 2
+      ELSE
+        IF weight <= 1 THEN 12 ELSE 12 + (weight - 1) * 3
+    version: "2.0"
+
+  - id: RULE-FRAUD-001
+    name: 支付风控检查
+    ruleType: RISK
+    description: 对支付行为进行风险评估，超过阈值需人工审核
+    inputParams:
+      - name: userId
+        type: String
+      - name: paymentAmount
+        type: Decimal
+      - name: deviceFingerprint
+        type: String
+    outputType: Enum # PASS / REVIEW / REJECT
+    externalEngine: "RiskEngineService"
+    version: "3.1"

@@ -2,6 +2,7 @@ package com.example.demo.service;
 
 import com.example.demo.domain.Order;
 import com.example.demo.domain.OrderStatus;
+import com.example.demo.dto.OrderDTO;
 import java.math.BigDecimal;
 import org.springframework.retry.annotation.Retryable;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -50,10 +51,30 @@ public class OrderService {
 
     @PreAuthorize("hasAnyAuthority('Customer')")
     @Transactional
-    public void viewOrder(Order target) {
+    public OrderDTO viewOrder(Order target) {
         if (target == null) {
             throw new IllegalArgumentException("target must not be null");
         }
+        
+        // 脱敏处理 payerName
+        String originalName = target.getPayerName();
+        String maskedName = null;
+        if (originalName != null && originalName.length() > 1) {
+            maskedName = originalName.charAt(0) + "***" + originalName.charAt(originalName.length() - 1);
+        } else if (originalName != null) {
+            maskedName = originalName.charAt(0) + "***";
+        } else {
+            maskedName = "***";
+        }
+
+        // 构建 DTO 并返回
+        OrderDTO dto = new OrderDTO();
+        dto.setId(target.getId());
+        dto.setStatus(target.getStatus());
+        dto.setTotalAmount(target.getTotalAmount());
+        dto.setCreatedAt(target.getCreatedAt());
+        dto.setPayerName(maskedName);
+        return dto;
     }
 
 }

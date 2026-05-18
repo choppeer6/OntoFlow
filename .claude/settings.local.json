@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(mvn clean *)",
+      "Bash(python -m agent_system.cli graph --dsl-dir dsl --output-dir generated/demo-app --verify)",
+      "Bash(export PYTHONPATH=\".\")",
+      "Bash(python *)",
+      "Bash(PYTHONIOENCODING=utf-8 python -c \"import sys; sys.path.insert\\(0, '.'\\); from agent_system.cli import main; sys.argv = ['cli', 'graph', '--dsl-dir', 'dsl', '--output-dir', 'generated/demo-app', '--verify']; main\\(\\)\")",
+      "Bash(PYTHONIOENCODING=utf-8 python *)"
+    ]
+  }
+}

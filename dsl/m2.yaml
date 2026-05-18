@@ -14,3 +14,4 @@ behaviors:
     preconditions: []
     postconditions: []
     emits: []
+    custom_logic: "查询订单，并将订单的敏感信息（如 payerName）做脱敏处理后返回 DTO。"

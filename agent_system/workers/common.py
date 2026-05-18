@@ -96,7 +96,13 @@ def to_upper_snake_case(value: str) -> str:
 
 
 def normalize_java_type(value: str) -> str:
-    return value.strip()
+    mapping = {
+        "Decimal": "BigDecimal",
+        "Reference": "Long",
+        "DateTime": "Instant",
+    }
+    v = value.strip()
+    return mapping.get(v, v)
 
 
 def java_default_value(value: str) -> str:
@@ -130,6 +136,10 @@ def render_behavior_body(behavior: BehaviorModel, target_entity: EntityModel) ->
                 "}",
             ]
         )
+
+    if behavior.custom_logic:
+        lines.append("")
+        lines.append(f"// TODO: {behavior.custom_logic}")
 
     for condition in behavior.postconditions:
         assignment = translate_postcondition(condition, target_entity)
