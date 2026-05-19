@@ -13,6 +13,7 @@ OntoAgent LLM Agent 编排平台 —— LLM 业务逻辑补全 Worker。
 """
 
 import os
+import re
 from pathlib import Path
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -177,11 +178,29 @@ def apply_llm_logic(state: GraphState) -> dict:
     base_pkg_dir = project_path / "src" / "main" / "java" / "com" / "example" / "demo"
     java_context = ""
 
-    for folder in ["domain", "rule", "repository"]:
+    for folder in ["entity", "service", "repository", "controller", "config"]:
         folder_dir = base_pkg_dir / folder
         if folder_dir.exists():
             for df in folder_dir.rglob("*.java"):
                 java_context += f"\n--- {folder}/{df.name} ---\n{df.read_text(encoding='utf-8')}\n"
+
+    # 扫描所有已生成的 Java 类，构建可用类清单（防止 LLM 导入不存在的类）
+    available_packages: set[str] = set()
+    available_classes: list[str] = []
+    for java_file in java_src_dir.rglob("*.java"):
+        try:
+            content = java_file.read_text(encoding="utf-8")
+            pkg_match = re.search(r'package\s+([\w.]+)\s*;', content)
+            cls_match = re.search(r'public\s+(class|interface|enum)\s+(\w+)', content)
+            if pkg_match and cls_match:
+                fqcn = f"{pkg_match.group(1)}.{cls_match.group(2)}"
+                available_classes.append(fqcn)
+                available_packages.add(pkg_match.group(1))
+        except Exception:
+            pass
+    available_classes.sort()
+    available_classes_text = "\n".join(f"  - {c}" for c in available_classes)
+    available_packages_text = ", ".join(sorted(available_packages))
 
     for java_file in java_src_dir.rglob("*.java"):
         content = java_file.read_text(encoding="utf-8")
@@ -197,11 +216,21 @@ def apply_llm_logic(state: GraphState) -> dict:
                 "以下是已生成的 Java 领域文件（实体、规则、仓储接口），请绝对遵循这些已编译的结构：",
                 java_context,
                 "",
+                "=== 项目中已存在的 Java 类清单（共 {} 个）===".format(len(available_classes)),
+                "已存在的包: {}".format(available_packages_text),
+                "已存在的类:",
+                available_classes_text,
+                "",
+                "🔴 关键约束：只能导入和使用上述清单中已存在的类！",
+                "- 如果某个包不在列表中（如 event、dto、config 等），说明这些包尚未生成，禁止导入或引用。",
+                "- 对于事件发布（emits），使用注释 // publish XxxEvent 即可，不要实例化事件类。",
+                "- 禁止创建新的类文件，只能在当前文件中补全 TODO 处的代码。",
+                "",
                 "请阅读提供的 Java 文件，找到包含 `// TODO: ` 的行。根据 TODO 的指示以及上面的领域上下文，生成对应的 Java 代码逻辑替换该 TODO 行。",
                 "注意：",
                 "1. 如果需要赋值时间，请使用 java.time.Instant 而不是 Date，并确保类型匹配。",
                 "2. 如果有金额计算，请使用 BigDecimal，并且比较大小使用 compareTo。",
-                "3. 务必自动加上必要的 import 语句（如 import java.math.BigDecimal; 以及你用到的 Rule 类）。",
+                "3. 务必自动加上必要的 import 语句（如 import java.math.BigDecimal; 以及你用到的 Rule 类），但只能导入上述清单中存在的类。",
                 "4. 如果 TODO 中提到了执行某个规则（如 RULE_FRAUD_001），请通过 @Autowired 注入对应的 Rule 类或使用 applicationContext 获取它来调用。",
                 "5. 合理添加日志（使用 SLF4J），将业务关键节点记录到日志中。",
                 "6. 如果 TODO 由系统自动组装生成（格式为 'Execute Xxx business logic. Preconditions: ... Postconditions: ...'），请根据前置/后置条件的语义推断合理的业务实现。",

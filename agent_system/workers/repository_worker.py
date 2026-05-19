@@ -24,13 +24,13 @@ class RepositoryWorker:
         methods_str = "\n".join(methods) if methods else ""
 
         imports = [
-            f"import {self.base_package}.domain.{target};",
+            f"import {self.base_package}.entity.{target};",
             "import org.springframework.data.jpa.repository.JpaRepository;",
             "import org.springframework.stereotype.Repository;"
         ]
         
         if status_type:
-            imports.append(f"import {self.base_package}.domain.{status_type};")
+            imports.append(f"import {self.base_package}.entity.{status_type};")
             imports.append("import java.util.List;")
 
         imports_str = "\n".join(sorted(set(imports)))

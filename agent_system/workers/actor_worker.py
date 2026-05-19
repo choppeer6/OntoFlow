@@ -12,7 +12,7 @@ class ActorWorker:
 
     def build_actor_artifact(self, actor_name: str, actor: ActorModel) -> tuple[str, str]:
         class_name = f"{actor_name}Permissions"
-        return (f"security/{class_name}.java", self.render_actor(class_name, actor))
+        return (f"config/{class_name}.java", self.render_actor(class_name, actor))
 
     def render_actor(self, class_name: str, actor: ActorModel) -> str:
         permissions_doc = write_doc_block("Permissions", actor.permissions)
@@ -23,7 +23,7 @@ class ActorWorker:
         if not constants:
             constants = '    public static final String NONE = "NONE";'
 
-        return f"""package {self.base_package}.security;
+        return f"""package {self.base_package}.config;
 
 public final class {class_name} {{
 

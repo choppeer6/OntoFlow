@@ -17,7 +17,7 @@ class QualityWorker:
     ) -> tuple[str, str]:
         class_name = f"{quality_name}QualityProfile"
         return (
-            f"quality/{class_name}.java",
+            f"config/{class_name}.java",
             self.render_quality(class_name, quality_name, quality),
         )
 
@@ -37,7 +37,7 @@ class QualityWorker:
         fields_block = "\n".join(f"    {line}" for line in lines)
         method_name = lower_camel_case(f"describe{quality_name}")
 
-        return f"""package {self.base_package}.quality;
+        return f"""package {self.base_package}.config;
 
 public final class {class_name} {{
 

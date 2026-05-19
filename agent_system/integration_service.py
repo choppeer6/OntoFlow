@@ -104,13 +104,10 @@ class IntegrationService:
 
     def _ensure_directories(self, java_root: Path, resources_root: Path) -> None:
         for path in [
-            java_root / "domain",
+            java_root / "entity",
+            java_root / "repository",
             java_root / "service",
-            java_root / "rule",
-            java_root / "workflow",
-            java_root / "security",
-            java_root / "compensation",
-            java_root / "quality",
+            java_root / "controller",
             java_root / "config",
             resources_root,
         ]:

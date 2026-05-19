@@ -43,7 +43,7 @@ class ControllerWorker:
             "org.springframework.web.bind.annotation.*",
             "org.springframework.beans.factory.annotation.Autowired",
             "org.springframework.http.ResponseEntity",
-            f"{self.base_package}.domain.{entity_name}",
+            f"{self.base_package}.entity.{entity_name}",
             f"{self.base_package}.repository.{entity_name}Repository",
         }
 
@@ -79,7 +79,7 @@ class ControllerWorker:
                 safe_s_name = s_name.replace("-", "_")
                 orchestrator_class = f"{safe_s_name}Orchestrator"
                 orchestrator_field = lower_camel_case(orchestrator_class)
-                imports.add(f"{self.base_package}.workflow.{orchestrator_class}")
+                imports.add(f"{self.base_package}.service.{orchestrator_class}")
                 fields.append(f"    @Autowired\n    private {orchestrator_class} {orchestrator_field};")
                 
                 method_name = lower_camel_case(safe_s_name)

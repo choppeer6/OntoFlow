@@ -13,13 +13,13 @@ class RuleWorker:
 
     def build_rule_artifact(self, rule_name: str, rule: RuleModel) -> tuple[str, str]:
         safe_name = rule_name.replace("-", "_")
-        return (f"rule/{safe_name}.java", self.render_rule(rule_name, rule))
+        return (f"service/{safe_name}.java", self.render_rule(rule_name, rule))
 
     def render_rule(self, rule_name: str, rule: RuleModel) -> str:
         safe_name = rule_name.replace("-", "_")
         output_type = normalize_java_type(rule.output)
         imports: set[str] = {
-            f"{self.base_package}.domain.{rule.input}",
+            f"{self.base_package}.entity.{rule.input}",
             "org.springframework.stereotype.Component",
         }
         if output_type == "BigDecimal":
@@ -45,7 +45,7 @@ class RuleWorker:
                 f"        return {default_value};"
             )
 
-        return f"""package {self.base_package}.rule;
+        return f"""package {self.base_package}.service;
 
 {imports_block}
 

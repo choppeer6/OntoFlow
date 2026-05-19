@@ -23,7 +23,7 @@ class ScenarioWorker:
         safe_name = scenario_name.replace("-", "_")
         class_name = f"{safe_name}Orchestrator"
         return (
-            f"workflow/{class_name}.java",
+            f"service/{class_name}.java",
             self.render_scenario(class_name, scenario_name, scenario, ctx),
         )
 
@@ -45,9 +45,9 @@ class ScenarioWorker:
         # 补充 import
         for info in step_infos:
             imports.add(f"{self.base_package}.service.{info['service_class']}")
-            imports.add(f"{self.base_package}.domain.{info['entity_class']}")
+            imports.add(f"{self.base_package}.entity.{info['entity_class']}")
         for comp_class in comp_classes:
-            imports.add(f"{self.base_package}.compensation.{comp_class}")
+            imports.add(f"{self.base_package}.service.{comp_class}")
 
         imports_block = "\n".join(f"import {item};" for item in sorted(imports))
         steps_doc = write_doc_block("Steps", scenario.steps)
@@ -64,7 +64,7 @@ class ScenarioWorker:
         # --- 方法体 ---
         body_block = self._render_body(scenario, step_infos, comp_classes, ctx)
 
-        return f"""package {self.base_package}.workflow;
+        return f"""package {self.base_package}.service;
 
 {imports_block}
 

@@ -24,14 +24,14 @@ class EntityWorker:
         if not entity.lifecycle.states:
             return None
         enum_name = resolve_enum_name(entity_name, entity)
-        return (f"domain/{enum_name}.java", self.render_enum(enum_name, entity.lifecycle.states))
+        return (f"entity/{enum_name}.java", self.render_enum(enum_name, entity.lifecycle.states))
 
     def build_entity_artifact(self, entity_name: str, entity: EntityModel) -> tuple[str, str]:
-        return (f"domain/{entity_name}.java", self.render_entity(entity_name, entity))
+        return (f"entity/{entity_name}.java", self.render_entity(entity_name, entity))
 
     def render_enum(self, enum_name: str, states: list[str]) -> str:
         values = ",\n".join(f"    {state}" for state in states)
-        return f"""package {self.base_package}.domain;
+        return f"""package {self.base_package}.entity;
 
 public enum {enum_name} {{
 {values}
@@ -68,7 +68,7 @@ public enum {enum_name} {{
         methods_block = "\n\n".join(indent_block(method, 4) for method in methods)
         table_name = resolve_table_name(entity_name)
 
-        return f"""package {self.base_package}.domain;
+        return f"""package {self.base_package}.entity;
 
 {imports_block}
 

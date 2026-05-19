@@ -17,7 +17,7 @@ class CompensationWorker:
     ) -> tuple[str, str]:
         class_name = f"{compensation_name}Compensation"
         return (
-            f"compensation/{class_name}.java",
+            f"service/{class_name}.java",
             self.render_compensation(class_name, compensation_name, compensation),
         )
 
@@ -32,7 +32,7 @@ class CompensationWorker:
         body_lines = self.render_body(compensation)
         body_block = "\n".join(f"        {line}" for line in body_lines)
 
-        return f"""package {self.base_package}.compensation;
+        return f"""package {self.base_package}.service;
 
 import org.springframework.stereotype.Component;
 

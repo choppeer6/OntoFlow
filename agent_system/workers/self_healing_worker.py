@@ -67,7 +67,7 @@ def apply_self_healing(state: GraphState) -> dict:
     # 2. 准备全局上下文 (Domain/Rule/Repository)
     base_pkg_dir = project_path / "src" / "main" / "java" / "com" / "example" / "demo"
     project_context = ""
-    for folder in ["domain", "rule", "repository"]:
+    for folder in ["entity", "service", "repository", "controller", "config"]:
         folder_dir = base_pkg_dir / folder
         if folder_dir.exists():
             for df in folder_dir.rglob("*.java"):

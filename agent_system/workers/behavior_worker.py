@@ -54,14 +54,14 @@ class BehaviorWorker:
         ctx: "GenerationContext | None" = None,
     ) -> str:
         imports: set[str] = {
-            f"{self.base_package}.domain.{target_entity_name}",
+            f"{self.base_package}.entity.{target_entity_name}",
             "org.springframework.stereotype.Service",
             "org.springframework.transaction.annotation.Transactional",
         }
 
         if target_entity.lifecycle.states and "status" in target_entity.attributes:
             imports.add(
-                f"{self.base_package}.domain.{resolve_enum_name(target_entity_name, target_entity)}"
+                f"{self.base_package}.entity.{resolve_enum_name(target_entity_name, target_entity)}"
             )
 
         # 若 entity 有 BigDecimal 字段，precondition 可能生成 compareTo(BigDecimal.X) 需要 import

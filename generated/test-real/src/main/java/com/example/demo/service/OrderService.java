@@ -2,12 +2,9 @@ package com.example.demo.service;
 
 import com.example.demo.domain.Order;
 import com.example.demo.domain.OrderStatus;
-import com.example.demo.event.OrderPaidEvent;
 import java.math.BigDecimal;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.retry.annotation.Retryable;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
@@ -16,10 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class OrderService {
 
-    private static final Logger log = LoggerFactory.getLogger(OrderService.class);
-
-    @Autowired
-    private ApplicationEventPublisher eventPublisher;
+    private static final Logger logger = LoggerFactory.getLogger(OrderService.class);
 
     /**
      * Preconditions
@@ -52,13 +46,8 @@ public class OrderService {
             throw new IllegalStateException("Precondition failed: payerName != null");
         }
         
-        // Execute Order business logic. Preconditions: status == OrderStatus.DRAFT; totalAmount > 0; payerName != null. Postconditions: status == OrderStatus.PAID. Publish events: OrderPaidEvent.
-        log.debug("Processing payment for order {}", target.getId());
-        
         target.setStatus(OrderStatus.PAID);
-        
-        // Publish OrderPaidEvent
-        eventPublisher.publishEvent(new OrderPaidEvent(this, target));
+        logger.info("Order {} paid successfully", target.getId());
         
         // Event publication hook
         // publish OrderPaidEvent
@@ -72,13 +61,15 @@ public class OrderService {
             throw new IllegalArgumentException("target must not be null");
         }
         
-        // 查询订单，并将订单的敏感信息（如 payerName）做脱敏处理后返回 DTO。
-        log.debug("Viewing order: id={}, totalAmount={}", target.getId(), target.getTotalAmount());
-        String maskedPayerName = target.getPayerName() != null 
-            ? target.getPayerName().replaceAll(".", "*") 
-            : null;
-        log.info("Order details: id={}, maskedPayerName={}, totalAmount={}", 
-                 target.getId(), maskedPayerName, target.getTotalAmount());
-        // 脱敏后的数据已记录到日志，实际应用中可返回 DTO（方法签名已固定为 void，故仅输出日志）
+        String maskedPayerName = maskPayerName(target.getPayerName());
+        logger.info("Viewing order {}: totalAmount={}, payerName={}", target.getId(), target.getTotalAmount(), maskedPayerName);
+        // TODO: 查询订单，并将订单的敏感信息（如 payerName）做脱敏处理后返回 DTO。
+    }
+
+    private String maskPayerName(String name) {
+        if (name == null || name.length() <= 2) {
+            return (name == null) ? null : name.substring(0, 1) + "***";
+        }
+        return name.substring(0, 1) + "****" + name.substring(name.length() - 1);
     }
 }
