@@ -23,34 +23,31 @@ user_site = site.getusersitepackages()
 if user_site and user_site not in sys.path:
     sys.path.append(user_site)
 
-from agent_system.dsl_loader import load_project_model
-from agent_system.generator import generate_project_from_model
-from agent_system.planner import build_tasks
-from agent_system.project_layout import ProjectLayout
+from agent_system.dsl_loader import load_project
 from agent_system.result_models import CommandResult, ErrorDetail
-from agent_system.verification_service import VerificationService
+from agent_system.validator import validate
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="OntoAgent — AI-driven multi-agent software generation platform")
+    parser = argparse.ArgumentParser(
+        description="OntoAgent v3 -- AI-driven multi-agent Java project generation"
+    )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    generate_parser = subparsers.add_parser("generate", help="Generate a Spring Boot skeleton project from DSL (skips LLM logic)")
-    generate_parser.add_argument("--dsl-dir", default="dsl", help="Directory containing DSL files")
-    generate_parser.add_argument("--output-dir", default="generated/demo-app", help="Directory for generated project")
-    generate_parser.add_argument("--base-package", default="com.example.demo", help="Base Java package")
-    generate_parser.add_argument("--app-name", default="demo-app", help="Generated Maven artifact name")
-    generate_parser.add_argument("--verify", action="store_true", help="Run Maven compile verification after generation")
+    # Pipeline command (v3 default)
+    pipeline_parser = subparsers.add_parser(
+        "pipeline",
+        help="Run the full 4-stage Agent pipeline (Analyst -> Architect -> Coder -> QA)"
+    )
+    pipeline_parser.add_argument("--dsl-dir", default="dsl_v2", help="Directory containing DSL YAML files")
+    pipeline_parser.add_argument("--output-dir", default="generated/demo-app", help="Output directory for generated project")
+    pipeline_parser.add_argument("--base-package", default="com.example.demo", help="Base Java package")
+    pipeline_parser.add_argument("--app-name", default="demo-app", help="Maven artifact name")
+    pipeline_parser.add_argument("--verify", action="store_true", help="Run Maven compile after generation")
 
-    plan_parser = subparsers.add_parser("plan", help="Preview planner tasks for the current DSL")
-    plan_parser.add_argument("--dsl-dir", default="dsl", help="Directory containing DSL files")
-
-    graph_parser = subparsers.add_parser("graph", help="Run the full LLM Agent pipeline via LangGraph (skeleton + LLM synthesis + verification + self-healing)")
-    graph_parser.add_argument("--dsl-dir", default="dsl", help="Directory containing DSL files")
-    graph_parser.add_argument("--output-dir", default="generated/demo-app", help="Directory for generated project")
-    graph_parser.add_argument("--base-package", default="com.example.demo", help="Base Java package")
-    graph_parser.add_argument("--app-name", default="demo-app", help="Generated Maven artifact name")
-    graph_parser.add_argument("--verify", action="store_true", help="Run Maven compile verification after generation")
+    # Validate command
+    validate_parser = subparsers.add_parser("validate", help="Validate DSL files")
+    validate_parser.add_argument("--dsl-dir", default="dsl_v2", help="Directory containing DSL YAML files")
 
     return parser
 
@@ -59,22 +56,15 @@ def main() -> None:
     parser = build_parser()
     args = parser.parse_args()
 
-    if args.command == "generate":
-        result = run_generate(args)
+    if args.command == "pipeline":
+        result = run_pipeline_cmd(args)
         print(json.dumps(result.to_dict(), indent=2, ensure_ascii=False))
         if not result.success:
             raise SystemExit(1)
         return
 
-    if args.command == "plan":
-        result = run_plan(args)
-        print(json.dumps(result.to_dict(), indent=2, ensure_ascii=False))
-        if not result.success:
-            raise SystemExit(1)
-        return
-
-    if args.command == "graph":
-        result = run_graph_cmd(args)
+    if args.command == "validate":
+        result = run_validate_cmd(args)
         print(json.dumps(result.to_dict(), indent=2, ensure_ascii=False))
         if not result.success:
             raise SystemExit(1)
@@ -83,152 +73,73 @@ def main() -> None:
     parser.error(f"Unsupported command: {args.command}")
 
 
-def run_generate(args: argparse.Namespace) -> CommandResult:
+def run_validate_cmd(args: argparse.Namespace) -> CommandResult:
+    """Validate DSL files in the given directory."""
     try:
-        project_model = load_project_model(Path(args.dsl_dir))
+        models = load_project(Path(args.dsl_dir))
+        from agent_system.context import GenerationContext
+        ctx = GenerationContext.build(models)
+        vr = validate(ctx)
+        issues = [
+            {"severity": i.severity, "category": i.category, "location": i.location, "message": i.message}
+            for i in vr.issues
+        ]
+        data = {
+            "dsl_dir": args.dsl_dir,
+            "total_issues": len(vr.issues),
+            "errors": len([i for i in vr.issues if i.severity == "error"]),
+            "warnings": len([i for i in vr.issues if i.severity == "warning"]),
+            "issues": issues,
+        }
+        has_errors = any(i.severity == "error" for i in vr.issues)
+        return CommandResult(success=not has_errors, data=data)
     except Exception as exc:
         return CommandResult(
             success=False,
-            errors=[
-                ErrorDetail(
-                    code="DSL_LOAD_FAILED",
-                    stage="loader",
-                    message=str(exc),
-                    details={"dsl_dir": args.dsl_dir},
-                )
-            ],
-        )
-
-    try:
-        output_dir = Path(args.output_dir)
-        layout = ProjectLayout(base_package=args.base_package, app_name=args.app_name)
-        integration_result = generate_project_from_model(project_model, output_dir, layout)
-    except Exception as exc:
-        return CommandResult(
-            success=False,
-            errors=[
-                ErrorDetail(
-                    code="INTEGRATION_FAILED",
-                    stage="integration",
-                    message=str(exc),
-                    details={"output_dir": args.output_dir},
-                )
-            ],
-        )
-
-    data: dict[str, object] = {
-        "project_dir": integration_result.project_dir,
-        "tasks_executed": integration_result.tasks_executed,
-        "generated_files": integration_result.generated_files,
-        "created_base_files": integration_result.created_base_files,
-    }
-
-    if args.verify:
-        try:
-            verification_result = VerificationService().verify_compile(integration_result.project_dir)
-            data["verification"] = verification_result
-            if not verification_result.success:
-                return CommandResult(
-                    success=False,
-                    data=data,
-                    errors=[
-                        ErrorDetail(
-                            code="VERIFICATION_FAILED",
-                            stage="verification",
-                            message="Maven compile failed",
-                            details={"exit_code": verification_result.exit_code},
-                        )
-                    ],
-                )
-        except Exception as exc:
-            return CommandResult(
-                success=False,
-                data=data,
-                errors=[
-                    ErrorDetail(
-                        code="VERIFICATION_ERROR",
-                        stage="verification",
-                        message=str(exc),
-                        details={"project_dir": str(integration_result.project_dir)},
-                    )
-                ],
-            )
-
-    return CommandResult(success=True, data=data)
-
-
-def run_plan(args: argparse.Namespace) -> CommandResult:
-    try:
-        project_model = load_project_model(Path(args.dsl_dir))
-        tasks = [task.model_dump() for task in build_tasks(project_model)]
-        return CommandResult(success=True, data={"tasks": tasks})
-    except Exception as exc:
-        return CommandResult(
-            success=False,
-            errors=[
-                ErrorDetail(
-                    code="PLAN_BUILD_FAILED",
-                    stage="planner",
-                    message=str(exc),
-                    details={"dsl_dir": args.dsl_dir},
-                )
-            ],
+            errors=[ErrorDetail(code="VALIDATE_FAILED", stage="validate", message=str(exc), details={})],
         )
 
 
-def run_graph_cmd(args: argparse.Namespace) -> CommandResult:
-    """通过 LangGraph 流水线运行生成流程。"""
+def run_pipeline_cmd(args: argparse.Namespace) -> CommandResult:
+    """Run the full 4-stage Agent pipeline."""
     try:
-        from agent_system.graph_runner import run_graph
-        from agent_system.project_layout import ProjectLayout as PL
+        from agent_system.graph_runner import run_pipeline
     except ImportError as exc:
         return CommandResult(
             success=False,
-            errors=[
-                ErrorDetail(
-                    code="LANGGRAPH_NOT_AVAILABLE",
-                    stage="graph",
-                    message=f"LangGraph not installed: {exc}",
-                    details={},
-                )
-            ],
+            errors=[ErrorDetail(code="PIPELINE_IMPORT_ERROR", stage="pipeline", message=str(exc), details={})],
         )
 
     try:
-        layout = PL(base_package=args.base_package, app_name=args.app_name)
-        final_state = run_graph(
+        final_state = run_pipeline(
             dsl_dir=Path(args.dsl_dir),
             output_dir=Path(args.output_dir),
-            layout=layout,
+            base_package=args.base_package,
+            app_name=args.app_name,
             verify=args.verify,
         )
     except Exception as exc:
         return CommandResult(
             success=False,
-            errors=[
-                ErrorDetail(
-                    code="GRAPH_RUN_FAILED",
-                    stage="graph",
-                    message=str(exc),
-                    details={},
-                )
-            ],
+            errors=[ErrorDetail(code="PIPELINE_FAILED", stage="pipeline", message=str(exc), details={})],
         )
 
-    data: dict[str, object] = {
-        "project_dir": str(final_state.get("project_dir") or ""),
-        "tasks_executed": final_state.get("tasks_executed", []),
-        "generated_files": final_state.get("generated_files", []),
-        "verification_exit_code": final_state.get("verification_exit_code"),
-        "graph_errors": final_state.get("errors", []),
+    data: dict = {
+        "project_dir": str(final_state.get("output_dir", "")),
+        "domain_analysis": final_state.get("domain_analysis"),
+        "architecture_blueprint": final_state.get("architecture_blueprint"),
+        "generated_project": final_state.get("generated_project"),
+        "qa_report": final_state.get("qa_report"),
+        "qa_attempts": final_state.get("qa_attempts", 0),
+        "pipeline_errors": final_state.get("errors", []),
     }
     success = bool(final_state.get("success", False))
     errors = []
     if not success:
         for msg in final_state.get("errors", []):
-            errors.append(ErrorDetail(code="GRAPH_ERROR", stage="graph", message=msg, details={}))
+            errors.append(ErrorDetail(code="PIPELINE_ERROR", stage="pipeline", message=msg, details={}))
         if not errors:
-            errors.append(ErrorDetail(code="GRAPH_FAILED", stage="graph", message="Graph run failed", details={}))
+            errors.append(ErrorDetail(code="PIPELINE_FAILED", stage="pipeline", message="Pipeline did not succeed", details={}))
 
     return CommandResult(success=success, data=data, errors=errors)
 

@@ -261,3 +261,70 @@ class M7ModelV2(BaseModel):
     domain: str = ""
     quality_annotations: List[QualityAnnotationV2] = Field(default_factory=list)
 
+
+# ----------------- M8 Middleware Model -----------------
+class M8RedisUsageV2(BaseModel):
+    key: str
+    type: str
+    ttlSeconds: int | None = None
+    description: str | None = None
+
+class M8RedisConfigV2(BaseModel):
+    mode: str = "STANDALONE"
+    host: str = "localhost"
+    port: int = 6379
+    usage: List[M8RedisUsageV2] = Field(default_factory=list)
+
+class M8ExchangeV2(BaseModel):
+    name: str
+    type: str = "TOPIC"
+    durable: bool = True
+
+class M8QueueV2(BaseModel):
+    name: str
+    routingKey: str
+    exchange: str
+    deadLetter: bool = False
+
+class M8BindingV2(BaseModel):
+    behaviorRef: str
+    publishTo: str | None = None
+    consumeFrom: str | None = None
+    routingKey: str | None = None
+
+class M8RabbitConfigV2(BaseModel):
+    host: str = "localhost"
+    port: int = 5672
+    virtualHost: str = "/"
+    exchanges: List[M8ExchangeV2] = Field(default_factory=list)
+    queues: List[M8QueueV2] = Field(default_factory=list)
+    bindings: List[M8BindingV2] = Field(default_factory=list)
+
+class M8ESMappingV2(BaseModel):
+    field: str
+    type: str
+
+class M8ESIndexV2(BaseModel):
+    name: str
+    mappings: List[M8ESMappingV2] = Field(default_factory=list)
+
+class M8ESConfigV2(BaseModel):
+    host: str = "localhost"
+    port: int = 9200
+    indices: List[M8ESIndexV2] = Field(default_factory=list)
+
+class M8NacosConfigV2(BaseModel):
+    serverAddr: str = "localhost:8848"
+    namespace: str = "dev"
+    dataIds: List[str] = Field(default_factory=list)
+
+class MiddlewareEntryV2(BaseModel):
+    type: str  # REDIS / RABBITMQ / ELASTICSEARCH / NACOS
+    config: Dict[str, Any] = Field(default_factory=dict)
+
+class M8ModelV2(BaseModel):
+    model_type: str = "MIDDLEWARE"
+    version: str = "1.0"
+    domain: str = ""
+    middleware: List[MiddlewareEntryV2] = Field(default_factory=list)
+

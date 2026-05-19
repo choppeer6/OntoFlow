@@ -1,209 +1,198 @@
 # OntoAgent
 
-> CLI 工具：输入领域 YAML，输出可直接运行的 Spring Boot 项目。
-> 80% 业务逻辑由规则引擎硬翻译，20% 由 LLM 基于结构化字段推断补全。
+> DSL-driven Spring Boot project generator powered by a 4-stage AI Agent pipeline.
+> Input M1~M8 YAML domain models → output production-grade Java code + Docker Compose.
 
 ---
 
-## 核心定位
+## Core Philosophy
 
-OntoAgent 不是模板复制器，也不是纯 LLM 代码生成器。它是一个**确定性规则翻译引擎**：
+OntoAgent is an **AI-driven Java project code generator** built on a 4-stage Agent pipeline:
 
-1. **规则引擎翻译**：DSL 中的 `preconditions`、`postconditions`、`expression`、`constraints` 由确定性代码直接翻译为完整 Java 业务逻辑。
-2. **LLM 推断补全**：系统自动将行为名、pre/post 条件、事件等结构化字段组装为语义化 TODO，LLM 据此推断并补全业务逻辑。`custom_logic` 为可选增强字段。
-3. **零业务硬编码**：系统内部不出现任何具体业务名词，所有类名/方法名/字段名 100% 来自 DSL。
-4. **编译即真理**：无论是否启用 LLM，生成的工程必须 100% 通过 `mvn clean compile`。
+1. **Analyst Agent** — understands DSL semantics, validates cross-model references, outputs structured analysis
+2. **Architect Agent** — designs project structure, package layout, technology choices, middleware integration
+3. **Coder Agent** — generates all Java source files, configuration, and Docker Compose
+4. **QA Agent** — runs `mvn compile`, validates code against DSL, drives Coder to fix issues (max 3 retries)
 
----
-
-## 适用场景
-
-- 领域模型相对清晰，需要快速从 YAML 定义跳转到可运行工程
-- 团队内部统一建模规范，减少手写 Service 层的重复劳动
-- 需要生成具备前置条件校验、状态转换、权限控制、补偿链、重试容错的完整骨架
-
-**不适用**：需要可视化建模界面的场景、多技术栈（Go/Python）生成、纯 LLM 驱动的任意代码生成。
+Key design principles:
+- **Zero business hard-coding**: Python codebase contains no domain terms — all class names, annotations, and method signatures come from DSL input
+- **LLM-driven, rule-validated**: All 4 agents use LLM with structured output. The rule engine performs post-generation verification only
+- **Three-level delivery**: Compile (`mvn clean compile`) + Start (`mvn spring-boot:run`) + Orchestrate (`docker-compose up`)
+- **M8 Middleware Model**: Redis, RabbitMQ, Elasticsearch, Nacos — declared in DSL, auto-generated Config + docker-compose
 
 ---
 
-## 生成深度说明
+## M1~M8 DSL Models
 
-输入以下 DSL（无需 `custom_logic`，LLM 也能从结构化字段推断业务逻辑）：
+The system reads domain knowledge from 8 dimensions:
 
-```yaml
-# dsl/m1.yaml
-entities:
-  Order:
-    attributes:
-      id: Long
-      status: OrderStatus
-      totalAmount: BigDecimal
-    lifecycle:
-      states: [DRAFT, PAID]
-    constraints:
-      - totalAmount >= 0
+| Model | Dimension | Generated Artifacts |
+|-------|-----------|-------------------|
+| **M1** | Entity (attributes, lifecycle, constraints, relations) | `@Entity` + enum + `Repository` + JPA associations |
+| **M2** | Behavior (pre/post conditions, events, rules) | `@Service` methods with logic, events, permissions |
+| **M3** | Rule (input/output/expression) | `@Component` rule class with `evaluate()` |
+| **M4** | Scenario (workflow steps, gateways, compensations) | Orchestrator + `@RestController` + Saga |
+| **M5** | Actor (roles, permissions, ABAC) | Spring Security config, `@PreAuthorize` |
+| **M6** | Compensation (retry, fallback, saga) | Compensation handlers, try-catch chains |
+| **M7** | Quality (performance, reliability, concurrency) | `@Retryable`, `@Transactional`, AOP aspects |
+| **M8** | Middleware (Redis, MQ, ES, Nacos) | `@Configuration` + `application.yml` + `docker-compose.yml` |
 
-# dsl/m2.yaml
-behaviors:
-  PayOrder:
-    target: Order
-    preconditions:
-      - status == DRAFT
-    postconditions:
-      - status == PAID
-    emits:
-      - OrderPaidEvent
+### Pipeline Flow
+
+```
+DSL YAML (M1~M8) → Analyst → Architect → Coder → [QA → Coder (loop)] → Runnable Project
 ```
 
-生成结果中的 `OrderService.payOrder(...)` 方法体：
+Each agent passes structured JSON to the next:
 
-```java
-public void payOrder(Order order) {
-    // --- 规则引擎翻译：preconditions ---
-    if (order == null) {
-        throw new IllegalArgumentException("order must not be null");
-    }
-    if (!order.getStatus().equals(OrderStatus.DRAFT)) {
-        throw new IllegalStateException("status must be DRAFT");
-    }
-
-    // --- 自动组装 TODO（从行为名 + pre/post + emits）→ LLM 补全 ---
-    // TODO: Execute PayOrder logic. Pre: order.status == DRAFT. 
-    // Post: order.status = PAID. Publish OrderPaidEvent.
-    // [LLM 依据此 TODO + 全局领域上下文生成：支付处理、状态变更等代码]
-
-    // --- 规则引擎翻译：postconditions ---
-    order.setStatus(OrderStatus.PAID);
-}
-```
-
-**关键**：无论 `custom_logic` 是否存在，骨架代码始终可编译。LLM 在骨架上增强逻辑丰满度。若用户额外提供了 `custom_logic: "调用支付网关..."`，则该字段直接作为 TODO 指令（优先级高于自动组装）。
+| Agent | Output | Format |
+|-------|--------|--------|
+| Analyst | `DomainAnalysis` | entities, behavior dependencies, rules, middleware requirements |
+| Architect | `ArchitectureBlueprint` | project tree, package layout, class assignments, middleware plan |
+| Coder | `GeneratedProject` | file path → content map, docker-compose.yml, configs |
+| QA | `QaReport` | compile result, rule check results, fix history, final verdict |
 
 ---
 
-## 快速开始
+## Quick Start
 
-### 环境要求
+### Prerequisites
 
 - Python 3.13+
 - JDK 17
-- Maven 3.6+（`mvn` 需在 PATH 中）
+- Maven 3.6+ (`mvn` in PATH)
+- Docker (optional, for middleware orchestration)
 
-### 安装
+### Install
 
 ```bash
 pip install -r requirements.txt
 ```
 
-配置 LLM（可选，用于补全业务逻辑；无 LLM 时骨架仍可编译）：
+Configure LLM:
 
 ```bash
 cp .env.example .env
-# 编辑 .env，填入 OPENAI_API_KEY
+# Edit .env, fill in OPENAI_API_KEY
 ```
 
-### 运行
-
-**预览任务分解**（不生成代码）：
+### Run Full Pipeline
 
 ```bash
-python -m agent_system.cli plan --dsl-dir dsl
+python -m agent_system.cli pipeline --dsl-dir dsl_v2 --output-dir generated/my-app --verify
 ```
 
-**生成骨架**（跳过 LLM，纯规则翻译）：
+Flags:
+- `--dsl-dir`: directory containing M1~M8 YAML files
+- `--output-dir`: where the Spring Boot project is written
+- `--base-package`: default is `com.example.demo`
+- `--app-name`: default is `my-app`
+- `--verify`: run `mvn clean compile` after generation
+
+### Other Commands
 
 ```bash
-python -m agent_system.cli generate --dsl-dir dsl --output-dir generated/app
+# Validate DSL only (cross-model reference checks)
+python -m agent_system.cli validate --dsl-dir dsl_v2
 ```
 
-**完整生成**（规则翻译 + LLM 补全 + 编译验证）：
+### Run Generated Project
 
 ```bash
-python -m agent_system.cli graph --dsl-dir dsl --output-dir generated/app --verify
+cd generated/my-app
+mvn clean compile
+mvn spring-boot:run
+docker-compose up -d
 ```
-
-命令说明：
-
-| 命令 | 作用 | LLM 参与 | Maven 编译 |
-|---|---|---|---|
-| `plan` | 预览 DSL 分解为哪些生成任务 | 否 | 否 |
-| `generate` | 仅规则翻译生成骨架 | 否 | 可选 `--verify` |
-| `graph` | 完整流水线：规则翻译 → LLM 补全 → 编译验证 → 错误自愈 | 是 | 是 |
 
 ---
 
-## M1~M7 领域模型
-
-系统从 7 个维度读取领域知识：
-
-| 模型 | 维度 | 生成产物 | 翻译方式 |
-|---|---|---|---|
-| **M1** | 实体、属性、状态、约束 | `@Entity` + `Enum` + `Repository` | 规则引擎 |
-| **M2** | 行为、前置条件、后置条件、事件 | `Service` 方法 | 规则引擎 + LLM（从结构化字段推断） |
-| **M3** | 规则计算表达式 | `Rule.evaluate(...)` | 规则引擎 |
-| **M4** | 场景流程与补偿链 | `Orchestrator` + `Controller` | 规则引擎 |
-| **M5** | 角色与权限 | `@PreAuthorize` 注解 | 规则引擎 |
-| **M6** | 异常恢复补偿 | `Compensation` 类 | 规则引擎 |
-| **M7** | 超时、重试、幂等 | `@Retryable` + 配置 | 规则引擎 |
-
-**无 LLM 时**：M1/M2/M3/M4/M5/M6/M7 均能独立生成完整骨架代码并编译通过。
-
----
-
-## 核心特性
-
-- **混合生成**：`preconditions`/`postconditions`/`expression` 由确定性规则翻译；结构化字段自动组装为 TODO 后由 LLM 推断补全
-- **零业务硬编码**：Python 代码库中不出现任何具体业务名词
-- **编译自愈**：`mvn compile` 失败时自动解析错误、调用 LLM 修复、重试（最多 3 次）
-- **LLM 可降级**：无 API Key 时自动退化为纯骨架生成，工程仍能编译通过
-- **跨模型协同**：自动将 M5 权限映射为 `@PreAuthorize`，将 M7 质量约束映射为 `@Retryable`
-- **LangGraph 编排**：Planner → Workers → Integration → Verification 的状态机流水线
-
----
-
-## 目录结构
+## Directory Structure
 
 ```text
 OntoAgent/
-├── agent_system/          # Python 生成器引擎
-│   ├── cli.py             # CLI 入口
-│   ├── dsl_loader.py      # DSL 解析
-│   ├── planner.py         # 任务 DAG 构建
-│   ├── graph_runner.py    # LangGraph 流水线
-│   ├── graph_nodes.py     # 图节点实现
-│   ├── task_dispatcher.py # Worker 调度
-│   ├── workers/           # 各类型生成 Worker
-│   │   ├── entity_worker.py
-│   │   ├── behavior_worker.py
-│   │   ├── rule_worker.py
-│   │   ├── scenario_worker.py
-│   │   ├── expr_translator.py   # DSL → Java 规则翻译引擎
-│   │   ├── llm_logic_worker.py  # LLM 基于结构化字段推断补全业务逻辑
-│   │   └── self_healing_worker.py
-│   └── ...
-├── dsl/                   # DSL 输入目录（示例）
-│   ├── m1.yaml            # 实体定义
-│   ├── m2.yaml            # 行为定义
-│   └── m3.yaml ~ m7.yaml
-├── generated/             # 生成结果输出目录
+├── agent_system/              # Python generator engine
+│   ├── cli.py                 # CLI entry point
+│   ├── dsl_loader.py          # DSL parser (v2 format)
+│   ├── models_v2.py           # Pydantic models for M1~M8
+│   ├── context.py             # GenerationContext with reverse indexes
+│   ├── validator.py           # Post-generation rule checker
+│   ├── verification_service.py # mvn compile runner
+│   ├── graph_runner.py        # LangGraph 4-agent pipeline
+│   ├── graph_state.py         # TypedDict state definition
+│   ├── graph_nodes.py         # Node + router implementations
+│   ├── agents/
+│   │   ├── base.py            # Agent handoff models + LLM utilities
+│   │   ├── analyst.py         # Analyst Agent
+│   │   ├── architect.py       # Architect Agent
+│   │   ├── coder.py           # Coder Agent
+│   │   └── qa.py              # QA Agent
+│   └── result_models.py       # CLI result types
+├── dsl_v2/                    # Example DSL input directory
+│   ├── m1-entity-model.yaml
+│   ├── m2-behavior-model.yaml
+│   ├── m3-rule-model.yaml
+│   ├── m4-scenario-model.yaml
+│   ├── m5-actor-model.yaml
+│   ├── m6-compensation-model.yaml
+│   ├── m7-quality-model.yaml
+│   └── m8-middleware-model.yaml
+├── generated/                 # Output directory
 ├── docs/
-│   ├── requirements.md    # 需求文档（本文档的设计依据）
-│   └── ...
 ├── requirements.txt
 └── README.md
 ```
 
+### Generated Project Structure
+
+```
+generated/{app-name}/
+├── pom.xml
+├── docker-compose.yml
+├── Dockerfile
+├── src/main/java/com/example/demo/
+│   ├── DemoApplication.java
+│   ├── entity/           # JPA entities + enums (M1)
+│   ├── repository/       # Spring Data Repository (M1)
+│   ├── service/          # Business services (M2)
+│   ├── controller/       # REST controllers (M2 + M4)
+│   ├── rule/             # Rule classes (M3)
+│   ├── workflow/         # Scenario orchestrators (M4)
+│   ├── security/         # Permission config (M5)
+│   ├── compensation/     # Compensation handlers (M6)
+│   ├── config/           # Middleware + quality config (M7 + M8)
+│   └── mq/               # Message send/receive skeletons (M8)
+└── src/main/resources/
+    ├── application.yml
+    └── bootstrap.yml     # Nacos config (if M8 declares it)
+```
+
 ---
 
-## 设计约束
+## Architecture
 
-1. **规则先行，LLM 增强**：能用规则翻译的绝不调用 LLM；LLM 基于结构化上下文推断补全
-2. **编译即真理**：任何提交必须保证 `mvn clean compile` 通过
-3. **通用性优先**：先保证任意领域词汇都能生成正确结构，再追求复杂特性
-4. **单栈聚焦**：当前只输出 Java Spring Boot，不扩展多技术栈
+### Constraint Mechanism (Post-check + Fix)
+
+```
+Agent generates output → Rule engine validates → PASS → next stage
+                                              → FAIL → feedback to Agent (max 3 retries)
+```
+
+Rule engine checks (deterministic, no LLM):
+1. Cross-model reference consistency (M1~M8)
+2. Code structure completeness (classes, annotations, method signatures)
+3. Middleware configuration completeness
+
+### Design Constraints
+
+1. **Zero business hard-coding**: Python codebase contains no domain-specific nouns
+2. **Compile is truth**: Every generated project must pass `mvn clean compile`
+3. **Graceful LLM degradation**: Pipeline continues with fallback logic when LLM is unavailable
+4. **Generality first**: Works with any domain vocabulary before adding complex features
+5. **Single-stack focus**: Java Spring Boot only, no multi-language expansion
 
 ---
 
-## 许可证
+## License
 
 MIT
