@@ -1,96 +1,209 @@
-# OntoAgent (AI 驱动的多 Agent 软件生成平台)
+# OntoAgent
 
-OntoAgent 是一个基于 **LLM Agent 编排与 LangGraph 状态机** 的领域驱动设计 (DDD) 代码生成平台。它能够将结构化的业务本体知识（M1~M7 DSL）自动转化为具备完整三层架构、附带权限、容错与补偿机制的生产级 Spring Boot 工程，并通过大语言模型实现业务逻辑补全与编译错误自愈闭环。
+> CLI 工具：输入领域 YAML，输出可直接运行的 Spring Boot 项目。
+> 80% 业务逻辑由规则引擎硬翻译，20% 由 LLM 基于结构化字段推断补全。
 
-## 💡 核心定位
+---
 
-OntoAgent 扮演的是"**AI 软件工程 Agent**"的角色：
+## 核心定位
 
-1. **确定性骨架生成**：底层基于 AST 语法分析和规则引擎翻译领域语言（DSL 到 Java 表达式），生成 100% 可编译的代码骨架，为 LLM 提供安全的代码上下文。
-2. **LLM 业务逻辑补全**：对于骨架中无法规则化的具体业务逻辑（`// TODO` 占位），调用大模型基于 DSL 语义上下文进行智能补全。
-3. **编译反馈自愈**：当 `mvn compile` 报错时，自动解析错误日志并调用 LLM 修复代码，形成完整的 Agentic Workflow 闭环。
+OntoAgent 不是模板复制器，也不是纯 LLM 代码生成器。它是一个**确定性规则翻译引擎**：
 
-无论您在 DSL 中定义的是**电商系统（订单、商品）**、**仓储系统（入库、盘点）**还是**图书馆管理系统（图书、借阅）**，引擎都会泛化地读取您的实体定义、行为逻辑、以及它们之间的权限、流程等关联引用，自动为您生成对应的 `XxxRepository`、`XxxService` 和 `XxxController`。
+1. **规则引擎翻译**：DSL 中的 `preconditions`、`postconditions`、`expression`、`constraints` 由确定性代码直接翻译为完整 Java 业务逻辑。
+2. **LLM 推断补全**：系统自动将行为名、pre/post 条件、事件等结构化字段组装为语义化 TODO，LLM 据此推断并补全业务逻辑。`custom_logic` 为可选增强字段。
+3. **零业务硬编码**：系统内部不出现任何具体业务名词，所有类名/方法名/字段名 100% 来自 DSL。
+4. **编译即真理**：无论是否启用 LLM，生成的工程必须 100% 通过 `mvn clean compile`。
 
-## 🌟 核心特性
+---
 
-- **多 Agent 并行编译流**：基于 `LangGraph` 状态机构建图执行流，串联 `Planner`（计划阶段）、并发 `Worker`（生成阶段）、`LLM Logic`（业务补全）、`Integration`（集成）与 `Verification`（编译验证）。
-- **LLM 驱动的业务逻辑 synthesis**：自动识别生成代码中的 `// TODO` 占位，结合领域上下文调用大模型生成真实业务实现。
-- **编译错误自我愈合 (Self-Healing)**：Maven 编译失败后，Agent 自动分析报错、定位文件、调用 LLM 修复，最多重试 3 次形成闭环。
-- **全局协同感知 (Context-Aware)**：Worker 生成 Service 时，会利用 `GenerationContext` 跨模型查询，自动将 M5 的角色映射为 `@PreAuthorize` 权限控制，将 M7 映射为 `@Retryable` 重试容错。
-- **无缝集成与断点续跑**：带有静态检测（空指针安全、循环依赖）、Maven 编译反馈以及内部状态 Checkpoint 持久化能力。
+## 适用场景
 
-## 🚀 快速开始
+- 领域模型相对清晰，需要快速从 YAML 定义跳转到可运行工程
+- 团队内部统一建模规范，减少手写 Service 层的重复劳动
+- 需要生成具备前置条件校验、状态转换、权限控制、补偿链、重试容错的完整骨架
 
-### 1. 环境准备
-- Python 3.10+
+**不适用**：需要可视化建模界面的场景、多技术栈（Go/Python）生成、纯 LLM 驱动的任意代码生成。
+
+---
+
+## 生成深度说明
+
+输入以下 DSL（无需 `custom_logic`，LLM 也能从结构化字段推断业务逻辑）：
+
+```yaml
+# dsl/m1.yaml
+entities:
+  Order:
+    attributes:
+      id: Long
+      status: OrderStatus
+      totalAmount: BigDecimal
+    lifecycle:
+      states: [DRAFT, PAID]
+    constraints:
+      - totalAmount >= 0
+
+# dsl/m2.yaml
+behaviors:
+  PayOrder:
+    target: Order
+    preconditions:
+      - status == DRAFT
+    postconditions:
+      - status == PAID
+    emits:
+      - OrderPaidEvent
+```
+
+生成结果中的 `OrderService.payOrder(...)` 方法体：
+
+```java
+public void payOrder(Order order) {
+    // --- 规则引擎翻译：preconditions ---
+    if (order == null) {
+        throw new IllegalArgumentException("order must not be null");
+    }
+    if (!order.getStatus().equals(OrderStatus.DRAFT)) {
+        throw new IllegalStateException("status must be DRAFT");
+    }
+
+    // --- 自动组装 TODO（从行为名 + pre/post + emits）→ LLM 补全 ---
+    // TODO: Execute PayOrder logic. Pre: order.status == DRAFT. 
+    // Post: order.status = PAID. Publish OrderPaidEvent.
+    // [LLM 依据此 TODO + 全局领域上下文生成：支付处理、状态变更等代码]
+
+    // --- 规则引擎翻译：postconditions ---
+    order.setStatus(OrderStatus.PAID);
+}
+```
+
+**关键**：无论 `custom_logic` 是否存在，骨架代码始终可编译。LLM 在骨架上增强逻辑丰满度。若用户额外提供了 `custom_logic: "调用支付网关..."`，则该字段直接作为 TODO 指令（优先级高于自动组装）。
+
+---
+
+## 快速开始
+
+### 环境要求
+
+- Python 3.13+
 - JDK 17
-- Maven 3.6+ (确保 `mvn` 命令在环境变量中)
-- OpenAI API Key (用于 LLM 业务补全与自愈功能)
+- Maven 3.6+（`mvn` 需在 PATH 中）
 
-安装依赖：
+### 安装
+
 ```bash
 pip install -r requirements.txt
 ```
 
-配置 LLM (复制 .env.example 到 .env 并填写)：
+配置 LLM（可选，用于补全业务逻辑；无 LLM 时骨架仍可编译）：
+
 ```bash
 cp .env.example .env
 # 编辑 .env，填入 OPENAI_API_KEY
 ```
 
-### 2. 运行生成流水线
-通过 `graph` 命令触发 LangGraph 多 Agent 生成图管线：
-```bash
-python -m agent_system.cli graph --dsl-dir dsl --output-dir generated/demo-app --verify
-```
+### 运行
 
-此命令将：
-1. 读取 `dsl` 目录下的 YAML 领域定义
-2. 生成完整的 Spring Boot 源码并落盘至 `generated/demo-app`
-3. 调用 LLM 补全 `// TODO` 业务逻辑
-4. 自动调用 `mvn clean compile` 验证代码有效性
-5. 若编译失败，自动进入 Self-Healing 修复循环（最多 3 次）
+**预览任务分解**（不生成代码）：
 
-### 3. 查看执行规划
-如果您只想预览当前的 DSL 知识会被分解出哪些生成任务：
 ```bash
 python -m agent_system.cli plan --dsl-dir dsl
 ```
 
-### 4. 仅生成骨架（跳过 LLM 补全）
+**生成骨架**（跳过 LLM，纯规则翻译）：
+
 ```bash
-python -m agent_system.cli generate --dsl-dir dsl --output-dir generated/demo-app --verify
+python -m agent_system.cli generate --dsl-dir dsl --output-dir generated/app
 ```
 
-## 🧩 领域模型体系 (M1~M7)
+**完整生成**（规则翻译 + LLM 补全 + 编译验证）：
 
-系统当前支持将 7 种不同维度的知识（本体）融合到单个微服务项目中：
-
-| 模型 | 定义维度 | 映射的 Java/Spring Boot 产物 |
-|---|---|---|
-| **M1** | Entity (实体、属性、状态) | Domain (Entity, Enum) + Repository |
-| **M2** | Behavior (行为、前/后置条件) | Service 方法 + 逻辑条件转换代码 |
-| **M3** | Rule (业务规则计算) | Rule 规则逻辑组件 |
-| **M4** | Scenario (场景工作流) | Workflow Orchestrator + Controller API |
-| **M5** | Actor (角色与权限) | Spring Security `@PreAuthorize` 注解 |
-| **M6** | Compensation (异常恢复) | Compensation 补偿类 + `try-catch` 恢复链 |
-| **M7** | Quality (质量约束) | Spring Retry `@Retryable` + `@Transactional` |
-
-## 🤖 Agent 工作流架构
-
-```
-DSL 输入
-  -> Planner Agent (任务分解)
-  -> Static Analysis Agent (预检)
-  -> Entity Worker Agent (串行生成实体)
-  -> Parallel Worker Agents (行为/规则/场景/权限/补偿/质量)
-  -> Integration Agent (工程组装)
-  -> LLM Logic Agent (业务逻辑补全)
-  -> Verification Agent (Maven 编译)
-  -> Self-Healing Agent (编译错误修复) --(失败时)-> LLM Logic Agent
+```bash
+python -m agent_system.cli graph --dsl-dir dsl --output-dir generated/app --verify
 ```
 
-## 📚 文档指引
+命令说明：
 
-更深入的设计理念、协同关系推演及开发记录，请参阅 [`docs/`](./docs) 目录。
+| 命令 | 作用 | LLM 参与 | Maven 编译 |
+|---|---|---|---|
+| `plan` | 预览 DSL 分解为哪些生成任务 | 否 | 否 |
+| `generate` | 仅规则翻译生成骨架 | 否 | 可选 `--verify` |
+| `graph` | 完整流水线：规则翻译 → LLM 补全 → 编译验证 → 错误自愈 | 是 | 是 |
+
+---
+
+## M1~M7 领域模型
+
+系统从 7 个维度读取领域知识：
+
+| 模型 | 维度 | 生成产物 | 翻译方式 |
+|---|---|---|---|
+| **M1** | 实体、属性、状态、约束 | `@Entity` + `Enum` + `Repository` | 规则引擎 |
+| **M2** | 行为、前置条件、后置条件、事件 | `Service` 方法 | 规则引擎 + LLM（从结构化字段推断） |
+| **M3** | 规则计算表达式 | `Rule.evaluate(...)` | 规则引擎 |
+| **M4** | 场景流程与补偿链 | `Orchestrator` + `Controller` | 规则引擎 |
+| **M5** | 角色与权限 | `@PreAuthorize` 注解 | 规则引擎 |
+| **M6** | 异常恢复补偿 | `Compensation` 类 | 规则引擎 |
+| **M7** | 超时、重试、幂等 | `@Retryable` + 配置 | 规则引擎 |
+
+**无 LLM 时**：M1/M2/M3/M4/M5/M6/M7 均能独立生成完整骨架代码并编译通过。
+
+---
+
+## 核心特性
+
+- **混合生成**：`preconditions`/`postconditions`/`expression` 由确定性规则翻译；结构化字段自动组装为 TODO 后由 LLM 推断补全
+- **零业务硬编码**：Python 代码库中不出现任何具体业务名词
+- **编译自愈**：`mvn compile` 失败时自动解析错误、调用 LLM 修复、重试（最多 3 次）
+- **LLM 可降级**：无 API Key 时自动退化为纯骨架生成，工程仍能编译通过
+- **跨模型协同**：自动将 M5 权限映射为 `@PreAuthorize`，将 M7 质量约束映射为 `@Retryable`
+- **LangGraph 编排**：Planner → Workers → Integration → Verification 的状态机流水线
+
+---
+
+## 目录结构
+
+```text
+OntoAgent/
+├── agent_system/          # Python 生成器引擎
+│   ├── cli.py             # CLI 入口
+│   ├── dsl_loader.py      # DSL 解析
+│   ├── planner.py         # 任务 DAG 构建
+│   ├── graph_runner.py    # LangGraph 流水线
+│   ├── graph_nodes.py     # 图节点实现
+│   ├── task_dispatcher.py # Worker 调度
+│   ├── workers/           # 各类型生成 Worker
+│   │   ├── entity_worker.py
+│   │   ├── behavior_worker.py
+│   │   ├── rule_worker.py
+│   │   ├── scenario_worker.py
+│   │   ├── expr_translator.py   # DSL → Java 规则翻译引擎
+│   │   ├── llm_logic_worker.py  # LLM 基于结构化字段推断补全业务逻辑
+│   │   └── self_healing_worker.py
+│   └── ...
+├── dsl/                   # DSL 输入目录（示例）
+│   ├── m1.yaml            # 实体定义
+│   ├── m2.yaml            # 行为定义
+│   └── m3.yaml ~ m7.yaml
+├── generated/             # 生成结果输出目录
+├── docs/
+│   ├── requirements.md    # 需求文档（本文档的设计依据）
+│   └── ...
+├── requirements.txt
+└── README.md
+```
+
+---
+
+## 设计约束
+
+1. **规则先行，LLM 增强**：能用规则翻译的绝不调用 LLM；LLM 基于结构化上下文推断补全
+2. **编译即真理**：任何提交必须保证 `mvn clean compile` 通过
+3. **通用性优先**：先保证任意领域词汇都能生成正确结构，再追求复杂特性
+4. **单栈聚焦**：当前只输出 Java Spring Boot，不扩展多技术栈
+
+---
+
+## 许可证
+
+MIT

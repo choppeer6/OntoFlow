@@ -124,6 +124,29 @@ def java_default_value(value: str) -> str:
     return defaults.get(normalized, "null")
 
 
+def _build_behavior_todo(behavior: BehaviorModel) -> str | None:
+    """Build a semantic TODO description from behavior metadata.
+
+    If custom_logic is provided, use it directly. Otherwise, auto-assemble
+    a descriptive TODO from structured fields so the LLM can infer intent.
+    """
+    if behavior.custom_logic:
+        return behavior.custom_logic
+
+    parts = [f"Execute {behavior.target} business logic"]
+
+    if behavior.preconditions:
+        parts.append(f"Preconditions: {'; '.join(behavior.preconditions)}")
+    if behavior.postconditions:
+        parts.append(f"Postconditions: {'; '.join(behavior.postconditions)}")
+    if behavior.emits:
+        parts.append(f"Publish events: {', '.join(behavior.emits)}")
+
+    if len(parts) == 1:
+        parts.append("Implement according to domain rules and constraints")
+    return ". ".join(parts) + "."
+
+
 def render_behavior_body(behavior: BehaviorModel, target_entity: EntityModel) -> list[str]:
     lines = ['if (target == null) {', '    throw new IllegalArgumentException("target must not be null");', "}"]
 
@@ -137,9 +160,10 @@ def render_behavior_body(behavior: BehaviorModel, target_entity: EntityModel) ->
             ]
         )
 
-    if behavior.custom_logic:
+    todo_text = _build_behavior_todo(behavior)
+    if todo_text:
         lines.append("")
-        lines.append(f"// TODO: {behavior.custom_logic}")
+        lines.append(f"// TODO: {todo_text}")
 
     for condition in behavior.postconditions:
         assignment = translate_postcondition(condition, target_entity)

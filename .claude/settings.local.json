@@ -6,7 +6,15 @@
       "Bash(export PYTHONPATH=\".\")",
       "Bash(python *)",
       "Bash(PYTHONIOENCODING=utf-8 python -c \"import sys; sys.path.insert\\(0, '.'\\); from agent_system.cli import main; sys.argv = ['cli', 'graph', '--dsl-dir', 'dsl', '--output-dir', 'generated/demo-app', '--verify']; main\\(\\)\")",
-      "Bash(PYTHONIOENCODING=utf-8 python *)"
+      "Bash(PYTHONIOENCODING=utf-8 python *)",
+      "Bash(pip list *)",
+      "Bash(pip3 list *)",
+      "Bash(Get-Content \"E:\\\\home\\\\choppeer6\\\\IdeaProgram\\\\OntoAgent\\\\docs\\\\requirements.md\" -Encoding utf8)",
+      "Bash(Select-Object -Skip 220 -First 1)",
+      "Bash(Format-Hex)",
+      "Bash(export OPENAI_API_KEY=mock)",
+      "Bash(export PYTHONIOENCODING=utf-8)",
+      "Bash(\"D:/Program Files/apache-maven-3.9.10-bin/apache-maven-3.9.10/bin/mvn.cmd\" clean compile)"
     ]
   }
 }

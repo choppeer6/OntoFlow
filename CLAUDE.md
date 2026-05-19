@@ -6,11 +6,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 OntoAgent is an **AI-driven multi-agent software generation platform**. It transforms structured business ontology DSL (M1~M7) into production-grade Spring Boot projects through a three-stage pipeline:
 
-1. **Deterministic skeleton generation** — rule-based AST translation from DSL to Java guarantees compilable output
-2. **LLM business logic synthesis** — identifies `// TODO` placeholders in generated code and calls an LLM to fill in real business logic using domain context
-3. **Compile-error self-healing** — when Maven compilation fails, parses error logs and calls an LLM to fix the offending Java files, retrying up to 3 times
+1. **Deterministic skeleton generation** — rule-based translation from DSL to Java guarantees compilable output
+2. **Semantic TODO auto-assembly** — when `custom_logic` is not provided, the system auto-generates TODO descriptions from structured DSL fields (behavior name, pre/post conditions, events, cross-model context)
+3. **LLM business logic synthesis** — identifies `// TODO` placeholders (from `custom_logic` or auto-assembly) and calls an LLM to synthesize real business logic using full domain context
+4. **Compile-error self-healing** — when Maven compilation fails, parses error logs and calls an LLM to fix the offending Java files, retrying up to 3 times
 
-Key design principle: the Python codebase contains **zero hard-coded business terms** (no "Order", "PayOrder", etc.). All domain knowledge comes from the DSL input.
+Key design principle: the Python codebase contains **zero hard-coded business terms** (no "Order", "PayOrder", etc.). All domain knowledge comes from the DSL input. LLM inference is driven by structured DSL fields, not hard-coded logic.
 
 ## Tech Stack
 
@@ -81,7 +82,7 @@ The pipeline is implemented as a **LangGraph state machine** (`agent_system/grap
 | Model | Dimension | Generated Artifacts |
 |---|---|---|
 | **M1** | Entity (attributes, states, constraints) | Domain entity `@Entity` + enum + `Repository` |
-| **M2** | Behavior (pre/post conditions, events, custom_logic) | `Service` class with method skeletons + `// TODO` placeholders |
+| **M2** | Behavior (pre/post conditions, events) | `Service` class with method skeletons + auto-assembled `// TODO` placeholders |
 | **M3** | Rule (expressions) | `Rule` class with `evaluate(...)` |
 | **M4** | Scenario (workflow steps, compensation) | `Workflow Orchestrator` + `Controller` API |
 | **M5** | Actor (roles/permissions) | Spring Security `@PreAuthorize` annotations |
@@ -102,7 +103,7 @@ The pipeline is implemented as a **LangGraph state machine** (`agent_system/grap
 - **`agent_system/context.py`** — `GenerationContext` holds all DSL models plus reverse indexes (behavior→actors, behavior→quality, behavior→compensation, scenario→compensation classes). Workers use this for cross-model awareness.
 - **`agent_system/static_analyzer.py`** — Pre-generation static analysis: null-safety warnings (postconditions without `!= null` guards) and circular dependency detection across scenarios.
 - **`agent_system/workers/`** — One worker per artifact type (`entity_worker`, `behavior_worker`, `rule_worker`, `scenario_worker`, `actor_worker`, `compensation_worker`, `quality_worker`, `repository_worker`, `controller_worker`).
-- **`agent_system/workers/llm_logic_worker.py`** — Scans generated Java files for `// TODO` placeholders and calls LLM to synthesize real business logic based on domain context.
+- **`agent_system/workers/llm_logic_worker.py`** — Scans generated Java files for `// TODO` placeholders (from `custom_logic` or auto-assembled from structured fields) and calls LLM to synthesize real business logic based on full domain context (M1~M7 structured summary + Java files).
 - **`agent_system/workers/self_healing_worker.py`** — Parses Maven compilation errors, locates offending `.java` files, and calls LLM to fix them.
 - **`agent_system/workers/common.py`** — Shared utilities: type normalization (`BigDecimal`, `Instant`, `Long`), naming conventions, JPA import maps, condition-to-Java translation helpers.
 - **`agent_system/workers/expr_translator.py`** — Translates DSL preconditions/postconditions/expressions into Java boolean expressions and assignments.
@@ -159,5 +160,5 @@ src/main/resources/
 - The system supports **two DSL formats** simultaneously. If both `m1.yaml` and `m1-object-model.yaml` exist in the DSL directory, the v2 format takes precedence.
 - **`TaskDispatcher._execute_behavior_task`** merges all behaviors with the same `target` entity into a single `XxxService.java`. Do not expect one behavior to generate one file.
 - The **self-healing loop** is driven externally in `graph_runner.py.run_graph()`, not inside the LangGraph graph itself. This gives explicit control over retry counting.
-- **LLM workers must remain optional**. The system must always be able to generate a compilable skeleton even when `OPENAI_API_KEY` is unavailable. This is a core design constraint.
+- **LLM workers must remain optional**. The system must always generate a compilable skeleton even without LLM. TODO placeholders are auto-assembled from structured DSL fields when `custom_logic` is absent.
 - The `.vendor/` directory is used for local dependency vendoring. `cli.py` inserts `.vendor` into `sys.path` if it exists.

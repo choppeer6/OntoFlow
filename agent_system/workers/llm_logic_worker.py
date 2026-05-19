@@ -17,6 +17,77 @@ from pathlib import Path
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage, SystemMessage
 from agent_system.graph_state import GraphState
+from agent_system.context import GenerationContext
+
+
+def _build_context_summary(ctx: GenerationContext) -> str:
+    """Build a structured natural-language summary of the full M1~M7 domain model.
+
+    This gives the LLM a bird's-eye view of the entire system: all entities,
+    behaviors, rules, scenarios, actors, compensations, and quality constraints.
+    """
+    parts = []
+
+    # M1 — Entities
+    parts.append("## Entities (M1)")
+    for name, entity in ctx.m1.entities.items():
+        attrs = ", ".join(f"{k}: {v}" for k, v in entity.attributes.items())
+        states = ", ".join(entity.lifecycle.states) if entity.lifecycle.states else "none"
+        constraints = "; ".join(entity.constraints) if entity.constraints else "none"
+        parts.append(f"- {name}: attributes=[{attrs}], lifecycle=[{states}], constraints=[{constraints}]")
+
+    # M2 — Behaviors
+    parts.append("\n## Behaviors (M2)")
+    for name, bhv in ctx.m2.behaviors.items():
+        pre = "; ".join(bhv.preconditions) if bhv.preconditions else "none"
+        post = "; ".join(bhv.postconditions) if bhv.postconditions else "none"
+        emits = ", ".join(bhv.emits) if bhv.emits else "none"
+        parts.append(f"- {name}: target={bhv.target}, pre=[{pre}], post=[{post}], emits=[{emits}]")
+
+    # M3 — Rules
+    if ctx.m3.rules:
+        parts.append("\n## Rules (M3)")
+        for name, rule in ctx.m3.rules.items():
+            parts.append(f"- {name}: input={rule.input}, output={rule.output}, expression={rule.expression}")
+
+    # M4 — Scenarios
+    if ctx.m4.scenarios:
+        parts.append("\n## Scenarios (M4)")
+        for name, scn in ctx.m4.scenarios.items():
+            steps = " -> ".join(scn.steps) if scn.steps else "none"
+            comp = ", ".join(scn.compensation) if scn.compensation else "none"
+            parts.append(f"- {name}: steps=[{steps}], compensation=[{comp}]")
+
+    # M5 — Actors
+    if ctx.m5.actors:
+        parts.append("\n## Actors (M5)")
+        for name, actor in ctx.m5.actors.items():
+            perms = ", ".join(actor.permissions) if actor.permissions else "none"
+            parts.append(f"- {name}: permissions=[{perms}]")
+
+    # M6 — Compensations
+    if ctx.m6.compensations:
+        parts.append("\n## Compensations (M6)")
+        for name, comp in ctx.m6.compensations.items():
+            actions = ", ".join(comp.onFailure) if comp.onFailure else "none"
+            parts.append(f"- {name}: onFailure=[{actions}]")
+
+    # M7 — Quality
+    if ctx.m7.quality:
+        parts.append("\n## Quality (M7)")
+        for name, q in ctx.m7.quality.items():
+            flags = []
+            if q.timeout:
+                flags.append(f"timeout={q.timeout}")
+            if q.retry:
+                flags.append(f"retry={q.retry}")
+            if q.idempotent:
+                flags.append("idempotent=true")
+            if q.audit:
+                flags.append("audit=true")
+            parts.append(f"- {name}: {', '.join(flags) if flags else 'none'}")
+
+    return "\n".join(parts)
 
 def apply_llm_logic(state: GraphState) -> dict:
     """
@@ -96,33 +167,47 @@ def apply_llm_logic(state: GraphState) -> dict:
     if not java_src_dir.exists():
         return {}
         
-    # 扫描并加载全局本体上下文（Domain实体, Rule规则, Repository接口）
+    # 读取 GenerationContext，构建 M1~M7 领域摘要
+    gen_ctx: GenerationContext | None = state.get("gen_ctx")
+    domain_summary = ""
+    if gen_ctx is not None:
+        domain_summary = _build_context_summary(gen_ctx)
+
+    # 扫描并加载已生成的 Java 文件作为补充上下文
     base_pkg_dir = project_path / "src" / "main" / "java" / "com" / "example" / "demo"
-    project_context = ""
-    
+    java_context = ""
+
     for folder in ["domain", "rule", "repository"]:
         folder_dir = base_pkg_dir / folder
         if folder_dir.exists():
             for df in folder_dir.rglob("*.java"):
-                project_context += f"\n--- {folder}/{df.name} ---\n{df.read_text(encoding='utf-8')}\n"
+                java_context += f"\n--- {folder}/{df.name} ---\n{df.read_text(encoding='utf-8')}\n"
 
     for java_file in java_src_dir.rglob("*.java"):
         content = java_file.read_text(encoding="utf-8")
         if "// TODO: " in content:
             print(f"🤖 发现需要补全逻辑的文件: {java_file.name}，正在调用 LLM...")
-            
-            system_prompt = (
-                "你是一个高级 Java 开发工程师。你的任务是补全 Spring Boot 项目中的 Java 代码。\n"
-                "以下是本系统的全局本体架构上下文（包含 M1实体Domain、M3业务规则Rule、以及Repository接口），请绝对遵循这些结构进行调用，不要凭空猜测类型和方法：\n"
-                f"{project_context}\n\n"
-                "请阅读提供的 Java 文件，找到包含 `// TODO: ` 的行。根据 TODO 的指示以及上面的架构上下文，生成对应的 Java 代码逻辑替换该 TODO 行。\n"
-                "注意：\n"
-                "1. 如果需要赋值时间，请使用 java.time.Instant 而不是 Date，并确保类型匹配。\n"
-                "2. 如果有金额计算，请使用 BigDecimal，并且比较大小使用 compareTo。\n"
-                "3. 务必自动加上必要的 import 语句（如 import java.math.BigDecimal; 以及你用到的 Rule 类）。\n"
-                "4. 如果 TODO 中提到了执行某个规则（如 RULE_FRAUD_001），请通过 @Autowired 注入对应的 Rule 类或使用 applicationContext 获取它来调用。\n"
-                "不要输出任何 Markdown 格式，不要改变现有的方法签名和其他逻辑结构。仅输出替换 TODO 行之后的完整 Java 文件内容。"
-            )
+
+            system_prompt_parts = [
+                "你是一个高级 Java 开发工程师。你的任务是补全 Spring Boot 项目中的 Java 代码。",
+                "",
+                "以下是本系统的全局领域架构（M1~M7 DSL 结构化摘要），请严格遵循这些结构进行调用，不要凭空猜测类型和方法：",
+                domain_summary if domain_summary else "(未提供领域摘要，请从 Java 文件中推断)",
+                "",
+                "以下是已生成的 Java 领域文件（实体、规则、仓储接口），请绝对遵循这些已编译的结构：",
+                java_context,
+                "",
+                "请阅读提供的 Java 文件，找到包含 `// TODO: ` 的行。根据 TODO 的指示以及上面的领域上下文，生成对应的 Java 代码逻辑替换该 TODO 行。",
+                "注意：",
+                "1. 如果需要赋值时间，请使用 java.time.Instant 而不是 Date，并确保类型匹配。",
+                "2. 如果有金额计算，请使用 BigDecimal，并且比较大小使用 compareTo。",
+                "3. 务必自动加上必要的 import 语句（如 import java.math.BigDecimal; 以及你用到的 Rule 类）。",
+                "4. 如果 TODO 中提到了执行某个规则（如 RULE_FRAUD_001），请通过 @Autowired 注入对应的 Rule 类或使用 applicationContext 获取它来调用。",
+                "5. 合理添加日志（使用 SLF4J），将业务关键节点记录到日志中。",
+                "6. 如果 TODO 由系统自动组装生成（格式为 'Execute Xxx business logic. Preconditions: ... Postconditions: ...'），请根据前置/后置条件的语义推断合理的业务实现。",
+                "不要输出任何 Markdown 格式，不要改变现有的方法签名和其他逻辑结构。仅输出替换 TODO 行之后的完整 Java 文件内容。",
+            ]
+            system_prompt = "\n".join(system_prompt_parts)
 
             try:
                 response = llm.invoke([
