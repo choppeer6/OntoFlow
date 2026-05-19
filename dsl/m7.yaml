@@ -1,6 +1,0 @@
-quality:
-  PayOrder:
-    timeout: 3s
-    retry: 3
-    idempotent: true
-    audit: true
