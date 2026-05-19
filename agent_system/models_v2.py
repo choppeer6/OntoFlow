@@ -321,6 +321,12 @@ class M8NacosConfigV2(BaseModel):
 class MiddlewareEntryV2(BaseModel):
     type: str  # REDIS / RABBITMQ / ELASTICSEARCH / NACOS
     config: Dict[str, Any] = Field(default_factory=dict)
+    # Entry-level fields (outside config: key in YAML)
+    exchanges: List[M8ExchangeV2] = Field(default_factory=list)
+    queues: List[M8QueueV2] = Field(default_factory=list)
+    bindings: List[M8BindingV2] = Field(default_factory=list)
+    usage: List[M8RedisUsageV2] = Field(default_factory=list)
+    indices: List[M8ESIndexV2] = Field(default_factory=list)
 
 class M8ModelV2(BaseModel):
     model_type: str = "MIDDLEWARE"

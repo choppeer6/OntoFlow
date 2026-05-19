@@ -62,7 +62,7 @@ Include all entity classes, repositories, services, controllers, rules, configur
                 package="entity", class_name=alias,
                 stereotype="entity",
                 responsibilities=[f"JPA entity for {alias}"],
-                key_fields=[],
+                key_fields=ent.key_field_names,
             ))
             classes.append(ClassDesign(
                 package="repository", class_name=f"{alias}Repository",

@@ -66,6 +66,7 @@ Analyze this domain model and produce a structured analysis."""
                 attribute_count=len(e.attributes),
                 lifecycle_states=e.lifecycle,
                 has_relations=any(r.sourceEntity == e.alias or r.targetEntity == e.alias for r in gen_ctx.m1.relations),
+                key_field_names=[a.name for a in e.attributes],
             )
             for e in gen_ctx.m1.entities
         ]

@@ -23,14 +23,41 @@ Code generation rules:
 2. Use Spring Boot 3.3 annotations (@Entity, @Service, @RestController, etc.)
 3. Use Jakarta EE (jakarta.persistence.*), not javax
 4. Use Lombok (@Data, @NoArgsConstructor, @AllArgsConstructor) for entities
-5. Use Spring Data JPA repositories
+5. Use Spring Data JPA repositories as interfaces extending JpaRepository
 6. Generate complete compilable code (no placeholders, no TODOs)
 7. Include proper package declarations and imports
 8. Use proper JPA annotations (@Table, @Column, @Id, @GeneratedValue, @ManyToOne, etc.)
 9. Use Spring Security @PreAuthorize for permission control
 10. Generate complete method bodies with business logic from the DSL
 
-Output a GeneratedProject with ALL files needed for the project."""
+IMPORTANT — API compatibility (Spring Boot 3.3.x):
+- Elasticsearch: Use org.elasticsearch.client.RestClient + org.apache.http.HttpHost.
+  Do NOT use RestHighLevelClient (removed in ES 8.x).
+  Do NOT use RestClients from Spring Data.
+- Redis: Use RedisTemplate<String, Object> with StringRedisSerializer.
+- RabbitMQ: Use org.springframework.amqp.core.* (TopicExchange, Queue, Binding, BindingBuilder).
+  Do NOT use the old @RabbitListener syntax for config classes.
+- JPA: Use jakarta.persistence.*, not javax.persistence.*.
+  Use GenerationType.IDENTITY, not AUTO or SEQUENCE.
+
+DEPENDENCY RESTRICTIONS:
+- Only use imports from these packages (already in pom.xml):
+  - java.*, jakarta.*, org.springframework.*, org.springframework.boot.*
+  - org.springframework.data.jpa.*, org.springframework.data.redis.*
+  - org.springframework.amqp.*, org.elasticsearch.client.*, org.apache.http.*
+  - org.springframework.security.*, org.springframework.retry.*
+  - org.springframework.transaction.*, org.aspectj.*, lombok.*
+  - com.alibaba.cloud.nacos.*, com.alibaba.nacos.*
+  (pom.xml is already generated — do NOT generate pom.xml, application.yml,
+  docker-compose.yml, Dockerfile, or bootstrap.yml files.)
+
+OUTPUT RULES:
+- Only generate Java source files under src/main/java/...
+- Include ALL necessary imports (java.util.List, java.math.BigDecimal, etc.)
+- Do NOT generate pom.xml, application.yml, docker-compose.yml, Dockerfile, or bootstrap.yml
+- Do NOT use external libraries not listed above (e.g., io.jsonwebtoken)
+
+Output a GeneratedProject with ONLY Java source files under src/main/java/..."""
 
 
 def _middleware_deps(gen_ctx: GenerationContext) -> list[str]:
@@ -340,13 +367,17 @@ def coder_node(state: dict) -> dict:
     if llm_available() and gen_ctx is not None:
         try:
             dsl_summary = _summarize_for_coder(gen_ctx)
-            human = _build_coder_prompt(blueprint, dsl_summary, base_package, package_path)
+            qa_report = state.get("qa_report")
+            human = _build_coder_prompt(blueprint, dsl_summary, base_package, package_path, qa_report)
             result = call_structured_llm(CODER_SYSTEM_PROMPT, human, GeneratedProject)
             if result and result.files:
-                for f in result.files:
+                # Only keep Java source files from LLM; infra files (pom.xml,
+                # application.yml, docker-compose.yml, etc.) are managed by Python.
+                llm_files = [f for f in result.files if f.path.startswith("src/main/java/")]
+                for f in llm_files:
                     full_path = output_dir / f.path
                     _write_file(full_path, f.content)
-                files.extend(result.files)
+                files.extend(llm_files)
                 return {
                     "generated_project": GeneratedProject(
                         files=files, project_dir=str(output_dir)
@@ -421,15 +452,32 @@ def _summarize_for_coder(ctx: GenerationContext) -> str:
     return "\n".join(lines)
 
 
-def _build_coder_prompt(blueprint: ArchitectureBlueprint, dsl_summary: str, base_package: str, package_path: str) -> str:
+def _build_coder_prompt(blueprint: ArchitectureBlueprint, dsl_summary: str,
+                        base_package: str, package_path: str,
+                        qa_report: dict | None = None) -> str:
     import json
+    feedback = ""
+    if qa_report:
+        issues = qa_report.get("validation_errors", []) or []
+        if not qa_report.get("compilation_success", True):
+            issues.append({"severity": "error", "message": "Compilation failed", "suggestion": "Fix compilation errors"})
+        if issues:
+            feedback = "\nQA Feedback (fix these issues):\n"
+            for i in issues:
+                fb_file = i.get("file", "")
+                fb_msg = i.get("message", "")
+                fb_sug = i.get("suggestion", "")
+                feedback += f"  - {fb_file}: {fb_msg}"
+                if fb_sug:
+                    feedback += f"  Suggestion: {fb_sug}\n"
+
     return f"""Base package: {base_package}
 Package path: {package_path}
 App name: {json.dumps(blueprint.model_dump() if hasattr(blueprint, 'model_dump') else blueprint)}
 
 DSL Model Summary:
 {dsl_summary}
-
+{feedback}
 Generate ALL Java files for this Spring Boot project. Output as a GeneratedProject with one entry per file.
 Use the standard directory layout under src/main/java/.../
 Include ALL entity, repository, service, controller, and config classes."""
@@ -465,7 +513,8 @@ def _generate_class_stub(cd: ClassDesign, base_package: str, package_path: str) 
         extends = ""
 
         id_field = "    @Id\n    @GeneratedValue(strategy = GenerationType.IDENTITY)\n    private Long id;\n"
-        key_fields_str = "\n".join(f"    private String {fld.replace('-', '_')};" for fld in cd.key_fields) if cd.key_fields else ""
+        dsl_fields = [f for f in cd.key_fields if f.lower() != "id"]
+        key_fields_str = "\n".join(f"    private String {fld.replace('-', '_')};" for fld in dsl_fields) if dsl_fields else ""
         fields = id_field + key_fields_str
         method_area = ""
     elif cd.stereotype == "repository":
@@ -592,11 +641,45 @@ def _generate_middleware_configs(
                 "org.springframework.context.annotation.Bean",
                 "org.springframework.context.annotation.Configuration",
             ]
-            body = ""
-            # M8 stores exchanges/queues at the entry level, not inside config.
-            # These are accessed via mw.config which only captures the inner config: key.
-            # Fallback: generate a default exchange using the app name.
-            body = f"""
+            # Map exchange name -> Java type class
+            ex_type_map: dict[str, str] = {}
+            exchange_bodies: list[str] = []
+            for ex in mw.exchanges:
+                ex_type_class = {
+                    "TOPIC": "TopicExchange",
+                    "DIRECT": "DirectExchange",
+                    "FANOUT": "FanoutExchange",
+                    "HEADERS": "HeadersExchange",
+                }.get(ex.type.upper(), "TopicExchange")
+                ex_type_map[ex.name] = ex_type_class
+                bean = _safe_bean_name(ex.name)
+                exchange_bodies.append(f"""
+    @Bean
+    public {ex_type_class} {bean}() {{
+        return new {ex_type_class}("{ex.name}");
+    }}
+""")
+            # Generate queue + binding beans
+            queue_bodies: list[str] = []
+            for q in mw.queues:
+                q_bean = _safe_bean_name(q.name)
+                ex_bean = _safe_bean_name(q.exchange)
+                ex_type = ex_type_map.get(q.exchange, "TopicExchange")
+                queue_bodies.append(f"""
+    @Bean
+    public Queue {q_bean}() {{
+        return QueueBuilder.durable("{q.name}").build();
+    }}
+""")
+                queue_bodies.append(f"""
+    @Bean
+    public Binding {q_bean}Binding(Queue {q_bean}, {ex_type} {ex_bean}) {{
+        return BindingBuilder.bind({q_bean}).to({ex_bean}).with("{q.routingKey}");
+    }}
+""")
+            body = "".join(exchange_bodies) + "".join(queue_bodies)
+            if not body.strip():
+                body = f"""
     @Bean
     public TopicExchange defaultExchange() {{
         return new TopicExchange("{app_name}.exchange");

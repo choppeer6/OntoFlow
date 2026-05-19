@@ -20,6 +20,7 @@ class EntityInfo(BaseModel):
     attribute_count: int = 0
     lifecycle_states: list[str] = Field(default_factory=list)
     has_relations: bool = False
+    key_field_names: list[str] = Field(default_factory=list)
 
 
 class BehaviorInfo(BaseModel):
@@ -125,7 +126,11 @@ def call_structured_llm(
     human_prompt: str,
     output_model: type[BaseModel],
 ) -> BaseModel | None:
-    """Call LLM with structured output. Returns parsed model or None on failure."""
+    """Call LLM with structured output. Returns parsed model or None on failure.
+
+    Tries with_structured_output first (OpenAI native), then falls back to
+    json_mode + manual parse for compatible APIs (DeepSeek, etc.).
+    """
     llm = get_llm()
     if llm is None:
         return None
@@ -136,6 +141,22 @@ def call_structured_llm(
             ("human", human_prompt),
         ])
         return result
+    except Exception:
+        pass
+
+    # Fallback: json_mode + manual parse (works with DeepSeek, etc.)
+    try:
+        import json
+        schema = output_model.model_json_schema()
+        json_llm = llm.with_structured_output(None, method="json_mode")
+        response = json_llm.invoke([
+            ("system", f"{system_prompt}\n\nYou MUST output valid JSON matching this JSON Schema:\n{json.dumps(schema, indent=2)}"),
+            ("human", human_prompt),
+        ])
+        raw = response.content if hasattr(response, "content") else response
+        if isinstance(raw, str):
+            return output_model.model_validate_json(raw)
+        return output_model.model_validate(raw)
     except Exception:
         return None
 
@@ -205,4 +226,21 @@ def summarize_dsl(ctx: Any) -> str:
     lines.append("--- Middleware ---")
     for mw in ctx.m8.middleware:
         lines.append(f"  type={mw.type}, config keys={list(mw.config.keys())}")
+        if mw.exchanges:
+            for ex in mw.exchanges:
+                lines.append(f"    exchange: {ex.name} ({ex.type}, durable={ex.durable})")
+        if mw.queues:
+            for q in mw.queues:
+                lines.append(f"    queue: {q.name} routingKey={q.routingKey} exchange={q.exchange}")
+        if mw.bindings:
+            for b in mw.bindings:
+                action = f"publishTo={b.publishTo}" if b.publishTo else f"consumeFrom={b.consumeFrom}"
+                lines.append(f"    binding: {b.behaviorRef} {action}")
+        if mw.usage:
+            for u in mw.usage:
+                lines.append(f"    usage: {u.key} ({u.type})")
+        if mw.indices:
+            for idx in mw.indices:
+                fields = ", ".join(f"{m.field}:{m.type}" for m in idx.mappings)
+                lines.append(f"    index: {idx.name} [{fields}]")
     return "\n".join(lines)
