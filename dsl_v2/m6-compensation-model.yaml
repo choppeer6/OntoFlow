@@ -1,0 +1,43 @@
+model_type: COMPENSATION
+version: "1.0"
+domain: "订单管理"
+
+compensations:
+  - compensationId: COMP-Order_ConfirmPayment
+    targetBehavior: Order_ConfirmPayment
+    compensationBehavior: Order_ReversePayment
+    exceptionTypes: [TechnicalException, CompensationFailure]
+    retryPolicy:
+      maxRetries: 3
+      backoffType: EXPONENTIAL
+      initialDelayMs: 500
+      maxDelayMs: 10000
+    fallback: DEAD_LETTER
+    idempotencyKey: "orderId + '_' + paymentId"
+
+  - compensationId: COMP-Inventory_DeductStock
+    targetBehavior: Inventory_DeductStock
+    compensationBehavior: Inventory_RestoreStock
+    exceptionTypes: [TechnicalException]
+    retryPolicy:
+      maxRetries: 5
+      backoffType: EXPONENTIAL
+      initialDelayMs: 200
+    fallback: MANUAL_PROCESS
+    idempotencyKey: "orderId + '_' + productId + '_' + deductionId"
+
+sagas:
+  - sagaId: SAGA-FULFILL-001
+    name: 订单履约Saga
+    steps:
+      - stepOrder: 1
+        behavior: Order_ConfirmPayment
+        compensation: COMP-Order_ConfirmPayment
+      - stepOrder: 2
+        behavior: Inventory_DeductStock
+        compensation: COMP-Inventory_DeductStock
+      - stepOrder: 3
+        behavior: Logistics_CreateShipment
+        compensation: COMP-Logistics_CreateShipment
+    compensationOrder: LIFO
+    onCompensationFailure: MANUAL_PROCESS

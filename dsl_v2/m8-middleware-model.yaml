@@ -1,0 +1,76 @@
+model_type: MIDDLEWARE
+version: "1.0"
+domain: "订单管理"
+
+middleware:
+  - type: REDIS
+    config:
+      mode: STANDALONE
+      host: localhost
+      port: 6379
+      lettucePool:
+        maxActive: 16
+        maxIdle: 8
+    usage:
+      - key: "order:{id}"
+        type: STRING
+        ttlSeconds: 3600
+        description: "订单缓存"
+      - key: "order:{id}:lock"
+        type: STRING
+        ttlSeconds: 10
+        description: "支付幂等锁"
+
+  - type: RABBITMQ
+    config:
+      host: localhost
+      port: 5672
+      virtualHost: /
+    exchanges:
+      - name: order.exchange
+        type: TOPIC
+        durable: true
+      - name: payment.exchange
+        type: DIRECT
+        durable: true
+    queues:
+      - name: order.pay.queue
+        routingKey: order.pay.*
+        exchange: order.exchange
+        deadLetter: true
+      - name: order.fulfill.queue
+        routingKey: order.fulfill.*
+        exchange: order.exchange
+    bindings:
+      - behaviorRef: Order_ConfirmPayment
+        publishTo: order.exchange
+        routingKey: order.pay.confirmed
+      - behaviorRef: Inventory_DeductStock
+        publishTo: order.exchange
+        routingKey: order.inventory.deducted
+      - behaviorRef: Notification_SendPaymentSuccess
+        consumeFrom: order.pay.queue
+
+  - type: ELASTICSEARCH
+    config:
+      host: localhost
+      port: 9200
+    indices:
+      - name: orders
+        mappings:
+          - field: orderId
+            type: keyword
+          - field: status
+            type: keyword
+          - field: totalAmount
+            type: double
+          - field: createdAt
+            type: date
+
+  - type: NACOS
+    config:
+      serverAddr: localhost:8848
+      namespace: dev
+      dataIds:
+        - order-service-dev.yml
+        - datasource-dev.yml

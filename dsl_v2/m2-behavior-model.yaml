@@ -1,0 +1,95 @@
+model_type: BEHAVIOR
+version: "1.0"
+domain: "订单管理"
+
+behaviors:
+  - id: Order_ConfirmPayment
+    name: 确认订单支付
+    ownerEntity: ORD-001
+    behaviorType: COMMAND
+    triggerType: USER_ACTION
+    preconditions:
+      - "order.status == OrderStatus.待支付"
+      - "order.totalAmount > 0"
+    postconditions:
+      - field: order.status
+        setValue: "OrderStatus.已支付"
+      - field: order.paidAt
+        setValue: "new java.util.Date()"
+    appliedRules:
+      - RULE-PAY-001   # 支付金额校验规则
+      - RULE-FRAUD-001 # 风控检查规则
+    requiredPermissions:
+      - PERM-ORDER-PAY
+    producedEvents:
+      - eventId: Order.PaymentConfirmed
+        eventName: 订单支付已确认
+        triggerCondition: "postcondition.success == true"
+        payload: [orderId, totalAmount, paidAt, userId]
+        ordering: EXACTLY_ONCE
+    qualityAnnotation: QA-ORDER-001
+    compensationRef: COMP-Order_ConfirmPayment
+
+  - id: Inventory_DeductStock
+    name: 扣减库存
+    ownerEntity: INV-001
+    behaviorType: COMMAND
+    triggerType: EVENT
+    preconditions:
+      - "stock.availableQty >= orderItem.quantity"
+    postconditions:
+      - field: stock.availableQty
+        setValue: "stock.availableQty - orderItem.quantity"
+      - field: stock.lockedQty
+        setValue: "stock.lockedQty + orderItem.quantity"
+    appliedRules:
+      - RULE-INV-001   # 库存扣减幂等规则
+    producedEvents:
+      - eventId: Inventory.StockDeducted
+        eventName: 库存已扣减
+        triggerCondition: "postcondition.success == true"
+        payload: [productId, deductedQty, remainingQty]
+        ordering: EXACTLY_ONCE
+    compensationRef: COMP-Inventory_DeductStock
+
+  - id: Notification_SendPaymentSuccess
+    name: 发送支付成功通知
+    ownerEntity: ORD-001
+    behaviorType: COMMAND
+    triggerType: EVENT
+
+  - id: Order_TriggerFulfillment
+    name: 触发订单履约
+    ownerEntity: ORD-001
+    behaviorType: COMMAND
+    triggerType: SYSTEM
+
+  - id: Order_PendingRiskReview
+    name: 订单转风控审核
+    ownerEntity: ORD-001
+    behaviorType: COMMAND
+    triggerType: SYSTEM
+
+  - id: Order_Cancel
+    name: 取消订单
+    ownerEntity: ORD-001
+    behaviorType: COMMAND
+    triggerType: USER_ACTION
+
+  - id: Order_ReversePayment
+    name: 订单退款补偿
+    ownerEntity: ORD-001
+    behaviorType: COMMAND
+    triggerType: SYSTEM
+
+  - id: Inventory_RestoreStock
+    name: 恢复库存补偿
+    ownerEntity: INV-001
+    behaviorType: COMMAND
+    triggerType: SYSTEM
+
+  - id: Logistics_CreateShipment
+    name: 创建发货单
+    ownerEntity: ORD-001
+    behaviorType: COMMAND
+    triggerType: SYSTEM

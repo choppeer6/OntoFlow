@@ -4,93 +4,68 @@ from pathlib import Path
 
 import yaml
 
-from agent_system.models import M1Model, M2Model, M3Model, M4Model, M5Model, M6Model, M7Model, ProjectModel
+from agent_system.models_v2 import (
+    M1ModelV2, M2ModelV2, M3ModelV2, M4ModelV2,
+    M5ModelV2, M6ModelV2, M7ModelV2, M8ModelV2,
+)
 
 
-def load_m1_model(dsl_dir: Path) -> M1Model:
-    m1_path = dsl_dir / "m1.yaml"
-    if not m1_path.exists():
-        raise FileNotFoundError(f"Missing DSL file: {m1_path}")
-
-    with m1_path.open("r", encoding="utf-8") as handle:
-        data = yaml.safe_load(handle) or {}
-
-    return M1Model.model_validate(data)
-
-
-def load_m2_model(dsl_dir: Path) -> M2Model:
-    m2_path = dsl_dir / "m2.yaml"
-    if not m2_path.exists():
-        return M2Model()
-
-    with m2_path.open("r", encoding="utf-8") as handle:
-        data = yaml.safe_load(handle) or {}
-
-    return M2Model.model_validate(data)
+def _load_v2_yaml(dsl_dir: Path, filename: str, model_cls: type):
+    """Load a v2 YAML file and validate it with the given Pydantic model."""
+    path = dsl_dir / filename
+    if not path.exists():
+        return model_cls()
+    with path.open("r", encoding="utf-8") as f:
+        data = yaml.safe_load(f) or {}
+    return model_cls.model_validate(data)
 
 
-def load_project_model(dsl_dir: Path) -> ProjectModel:
-    return ProjectModel(
-        m1=load_m1_model(dsl_dir),
-        m2=load_m2_model(dsl_dir),
-        m3=load_m3_model(dsl_dir),
-        m4=load_m4_model(dsl_dir),
-        m5=load_m5_model(dsl_dir),
-        m6=load_m6_model(dsl_dir),
-        m7=load_m7_model(dsl_dir),
-    )
+def load_m1_model(dsl_dir: Path) -> M1ModelV2:
+    return _load_v2_yaml(dsl_dir, "m1-object-model.yaml", M1ModelV2)
 
 
-def load_m3_model(dsl_dir: Path) -> M3Model:
-    m3_path = dsl_dir / "m3.yaml"
-    if not m3_path.exists():
-        return M3Model()
-
-    with m3_path.open("r", encoding="utf-8") as handle:
-        data = yaml.safe_load(handle) or {}
-
-    return M3Model.model_validate(data)
+def load_m2_model(dsl_dir: Path) -> M2ModelV2:
+    return _load_v2_yaml(dsl_dir, "m2-behavior-model.yaml", M2ModelV2)
 
 
-def load_m4_model(dsl_dir: Path) -> M4Model:
-    m4_path = dsl_dir / "m4.yaml"
-    if not m4_path.exists():
-        return M4Model()
-
-    with m4_path.open("r", encoding="utf-8") as handle:
-        data = yaml.safe_load(handle) or {}
-
-    return M4Model.model_validate(data)
+def load_m3_model(dsl_dir: Path) -> M3ModelV2:
+    return _load_v2_yaml(dsl_dir, "m3-rule-model.yaml", M3ModelV2)
 
 
-def load_m5_model(dsl_dir: Path) -> M5Model:
-    m5_path = dsl_dir / "m5.yaml"
-    if not m5_path.exists():
-        return M5Model()
-
-    with m5_path.open("r", encoding="utf-8") as handle:
-        data = yaml.safe_load(handle) or {}
-
-    return M5Model.model_validate(data)
+def load_m4_model(dsl_dir: Path) -> M4ModelV2:
+    return _load_v2_yaml(dsl_dir, "m4-scenario-model.yaml", M4ModelV2)
 
 
-def load_m6_model(dsl_dir: Path) -> M6Model:
-    m6_path = dsl_dir / "m6.yaml"
-    if not m6_path.exists():
-        return M6Model()
-
-    with m6_path.open("r", encoding="utf-8") as handle:
-        data = yaml.safe_load(handle) or {}
-
-    return M6Model.model_validate(data)
+def load_m5_model(dsl_dir: Path) -> M5ModelV2:
+    return _load_v2_yaml(dsl_dir, "m5-actor-model.yaml", M5ModelV2)
 
 
-def load_m7_model(dsl_dir: Path) -> M7Model:
-    m7_path = dsl_dir / "m7.yaml"
-    if not m7_path.exists():
-        return M7Model()
+def load_m6_model(dsl_dir: Path) -> M6ModelV2:
+    return _load_v2_yaml(dsl_dir, "m6-compensation-model.yaml", M6ModelV2)
 
-    with m7_path.open("r", encoding="utf-8") as handle:
-        data = yaml.safe_load(handle) or {}
 
-    return M7Model.model_validate(data)
+def load_m7_model(dsl_dir: Path) -> M7ModelV2:
+    return _load_v2_yaml(dsl_dir, "m7-quality-model.yaml", M7ModelV2)
+
+
+def load_m8_model(dsl_dir: Path) -> M8ModelV2:
+    return _load_v2_yaml(dsl_dir, "m8-middleware-model.yaml", M8ModelV2)
+
+
+def load_project(dsl_dir: str | Path) -> dict:
+    """Load all M1~M8 models from a DSL directory.
+
+    Returns a dict keyed by model name: 'm1', 'm2', ..., 'm8'.
+    Only v2 format is supported; v1 (m1.yaml etc.) has been removed.
+    """
+    dsl_path = Path(dsl_dir)
+    return {
+        "m1": load_m1_model(dsl_path),
+        "m2": load_m2_model(dsl_path),
+        "m3": load_m3_model(dsl_path),
+        "m4": load_m4_model(dsl_path),
+        "m5": load_m5_model(dsl_path),
+        "m6": load_m6_model(dsl_path),
+        "m7": load_m7_model(dsl_path),
+        "m8": load_m8_model(dsl_path),
+    }

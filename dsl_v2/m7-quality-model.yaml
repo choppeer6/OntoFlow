@@ -1,0 +1,35 @@
+model_type: QUALITY
+version: "1.0"
+domain: "订单管理"
+
+quality_annotations:
+  - qaId: QA-ORDER-001
+    name: 支付确认接口质量要求
+    appliesTo:
+      - Order_ConfirmPayment
+    performance:
+      maxResponseMs: 3000
+      targetTps: 500
+      maxConcurrency: 200
+    reliability:
+      availabilityTarget: "99.95%"
+      rtoMinutes: 5
+      rpoMinutes: 1
+    consistency:
+      level: STRONG
+    concurrency:
+      strategy: OPTIMISTIC_LOCK
+    auditRequired: true
+    idempotencyRequired: true
+
+  - qaId: QA-ORDER-003
+    name: 下单用例端到端质量要求
+    appliesTo:
+      - UC-ORDER-003
+    performance:
+      maxResponseMs: 5000   # 端到端完成时间
+    reliability:
+      availabilityTarget: "99.9%"
+    consistency:
+      level: EVENTUAL        # 库存扣减允许最终一致
+    auditRequired: true

@@ -1,238 +1,118 @@
 from __future__ import annotations
 
-"""
-graph_nodes.py
---------------
-OntoAgent LangGraph 图节点实现。
-
-每个节点是一个纯函数  (state: GraphState) -> dict，
-返回值是对 GraphState 的增量更新（只包含本节点写入的字段）。
-
-节点列表：
-  planner_node      — 加载 DSL → 构建 tasks + GenerationContext
-  worker_node       — 执行所有任务 → 生成文件
-  integration_node  — 确认工程结构（当前为 pass-through，预留扩展）
-  verification_node — mvn clean compile 验证
-
-路由函数：
-  route_after_worker    — worker 失败则跳过 integration_node，直接到 verification
-  route_after_verify    — verification 结果决定最终 success 标记
-"""
-
 import traceback
 from pathlib import Path
 
+from agent_system.agents.analyst import analyst_node as _analyst_impl
+from agent_system.agents.architect import architect_node as _architect_impl
+from agent_system.agents.coder import coder_node as _coder_impl
+from agent_system.agents.qa import qa_node as _qa_impl
 from agent_system.context import GenerationContext
-from agent_system.dsl_loader import load_project_model
+from agent_system.dsl_loader import load_project
 from agent_system.graph_state import GraphState
-from agent_system.integration_service import IntegrationService
-from agent_system.planner import build_tasks
-from agent_system.project_layout import ProjectLayout
-from agent_system.verification_service import VerificationService
 
 
 # ---------------------------------------------------------------------------
-# 节点 1：Planner
+# Node 1: Loader
 # ---------------------------------------------------------------------------
 
-def planner_node(state: GraphState) -> dict:
-    """
-    加载 DSL 文件，运行 validate_project + build_tasks，构建 GenerationContext。
-
-    写入：project_model, tasks, gen_ctx, errors
-    """
+def loader_node(state: GraphState) -> dict:
+    """Load DSL from disk and build GenerationContext."""
     dsl_dir: Path = state["dsl_dir"]
-    layout: ProjectLayout = state["layout"]
-
     try:
-        project_model = load_project_model(dsl_dir)
+        models = load_project(dsl_dir)
+        gen_ctx = GenerationContext.build(models)
+        return {"gen_ctx": gen_ctx, "errors": []}
     except Exception as exc:
         return {
-            "project_model": None,
-            "tasks": [],
             "gen_ctx": None,
             "success": False,
-            "errors": [f"[planner] DSL load failed: {exc}"],
+            "errors": [f"[loader] DSL load failed: {exc}\n{traceback.format_exc()}"],
         }
-
-    try:
-        tasks = build_tasks(project_model)
-    except Exception as exc:
-        return {
-            "project_model": project_model,
-            "tasks": [],
-            "gen_ctx": None,
-            "success": False,
-            "errors": [f"[planner] Task build failed: {exc}"],
-        }
-
-    gen_ctx = GenerationContext.build(
-        base_package=layout.base_package,
-        m1=project_model.m1,
-        m2=project_model.m2,
-        m3=project_model.m3,
-        m4=project_model.m4,
-        m5=project_model.m5,
-        m6=project_model.m6,
-        m7=project_model.m7,
-    )
-
-    return {
-        "project_model": project_model,
-        "tasks": tasks,
-        "gen_ctx": gen_ctx,
-        "errors": [],
-    }
 
 
 # ---------------------------------------------------------------------------
-# 节点 2：Worker（批量执行）
+# Node 2: Analyst
 # ---------------------------------------------------------------------------
 
-def worker_node(state: GraphState) -> dict:
-    """
-    使用 IntegrationService 执行所有生成任务，写入文件系统。
+def analyst_node(state: GraphState) -> dict:
+    """Analyst agent: analyze DSL, produce DomainAnalysis."""
+    return _analyst_impl(state)
 
-    写入：project_dir, generated_files, tasks_executed, errors
-    """
+
+# ---------------------------------------------------------------------------
+# Node 3: Architect
+# ---------------------------------------------------------------------------
+
+def architect_node(state: GraphState) -> dict:
+    """Architect agent: design project architecture from analysis."""
+    return _architect_impl(state)
+
+
+# ---------------------------------------------------------------------------
+# Node 4: Coder
+# ---------------------------------------------------------------------------
+
+def coder_node(state: GraphState) -> dict:
+    """Coder agent: generate Java project files from blueprint."""
+    return _coder_impl(state)
+
+
+# ---------------------------------------------------------------------------
+# Node 5: QA
+# ---------------------------------------------------------------------------
+
+def qa_node(state: GraphState) -> dict:
+    """QA agent: compile + validate, produce QaReport."""
+    return _qa_impl(state)
+
+
+# ---------------------------------------------------------------------------
+# Routing
+# ---------------------------------------------------------------------------
+
+MAX_QA_RETRIES = 3
+
+
+def route_after_loader(state: GraphState) -> str:
+    """After loading: if errors, end; otherwise proceed to analyst."""
     if state.get("errors"):
-        # 上游已有错误，跳过
-        return {"success": False, "errors": []}
-
-    project_model = state.get("project_model")
-    gen_ctx = state.get("gen_ctx")
-    layout: ProjectLayout = state["layout"]
-    output_dir: Path = state["output_dir"]
-
-    if project_model is None or gen_ctx is None:
-        return {
-            "success": False,
-            "errors": ["[worker] Missing project_model or gen_ctx from planner"],
-        }
-
-    try:
-        svc = IntegrationService()
-        result = svc.integrate(project_model, output_dir, layout, gen_ctx=gen_ctx)
-        return {
-            "project_dir": result.project_dir,
-            "generated_files": result.generated_files,
-            "tasks_executed": result.tasks_executed,
-            "errors": [],
-        }
-    except Exception as exc:
-        return {
-            "project_dir": None,
-            "generated_files": [],
-            "tasks_executed": [],
-            "success": False,
-            "errors": [f"[worker] Generation failed: {exc}\n{traceback.format_exc()}"],
-        }
+        return "__end__"
+    return "analyst"
 
 
-# ---------------------------------------------------------------------------
-# 节点 3：Integration（轻量 pass-through，预留扩展）
-# ---------------------------------------------------------------------------
-
-def integration_node(state: GraphState) -> dict:
-    """
-    确认生成工程结构完整，未来可扩展为：
-      · 跨文件 import 一致性校验
-      · 多模块 pom.xml 聚合
-      · 自定义代码注入
-
-    当前为 pass-through，仅记录日志字段。
-    写入：errors（空列表，表示通过）
-    """
-    project_dir = state.get("project_dir")
-    generated_files = state.get("generated_files", [])
-
-    if state.get("errors"):
-        return {"errors": []}  # 上游出错，不再累计
-
-    if project_dir is None:
-        return {
-            "success": False,
-            "errors": ["[integration] No project_dir produced by worker_node"],
-        }
-
-    # 简单检查：pom.xml 必须存在
-    pom = Path(project_dir) / "pom.xml"
-    if not pom.exists():
-        return {
-            "success": False,
-            "errors": [f"[integration] pom.xml not found in {project_dir}"],
-        }
-
-    return {"errors": []}
+def route_after_analyst(state: GraphState) -> str:
+    """After analyst: if no analysis produced, end; otherwise architect."""
+    if state.get("domain_analysis") is None or state.get("errors"):
+        return "__end__"
+    return "architect"
 
 
-# ---------------------------------------------------------------------------
-# 节点 4：Verification
-# ---------------------------------------------------------------------------
-
-def verification_node(state: GraphState) -> dict:
-    """
-    若 verify=True，运行 mvn clean compile，将结果写入 State。
-
-    写入：verification_exit_code, verification_stdout, success, errors
-    """
-    if state.get("errors"):
-        return {
-            "success": False,
-            "verification_exit_code": -1,
-            "verification_stdout": "",
-            "errors": [],
-        }
-
-    if not state.get("verify", False):
-        # 不要求验证，直接 success
-        return {
-            "success": True,
-            "verification_exit_code": None,
-            "verification_stdout": "",
-            "errors": [],
-        }
-
-    project_dir = state.get("project_dir")
-    if project_dir is None:
-        return {
-            "success": False,
-            "verification_exit_code": -1,
-            "verification_stdout": "",
-            "errors": ["[verification] No project_dir available"],
-        }
-
-    try:
-        vr = VerificationService().verify_compile(Path(project_dir))
-        if vr.success:
-            return {
-                "success": True,
-                "verification_exit_code": vr.exit_code,
-                "verification_stdout": vr.stdout,
-                "errors": [],
-            }
-        else:
-            return {
-                "success": False,
-                "verification_exit_code": vr.exit_code,
-                "verification_stdout": vr.stdout,
-                "errors": [f"[verification] Maven compile failed (exit={vr.exit_code})"],
-            }
-    except Exception as exc:
-        return {
-            "success": False,
-            "verification_exit_code": -1,
-            "verification_stdout": "",
-            "errors": [f"[verification] Exception: {exc}"],
-        }
+def route_after_architect(state: GraphState) -> str:
+    """After architect: if no blueprint produced, end; otherwise coder."""
+    if state.get("architecture_blueprint") is None or state.get("errors"):
+        return "__end__"
+    return "coder"
 
 
-# ---------------------------------------------------------------------------
-# 路由函数（用于条件边）
-# ---------------------------------------------------------------------------
+def route_after_coder(state: GraphState) -> str:
+    """After coder: proceed to QA always."""
+    return "qa"
 
-def route_after_worker(state: GraphState) -> str:
-    """worker_node 后：有错误则跳过 integration，直接到 verification（快速失败）。"""
-    if state.get("errors"):
-        return "verification"
-    return "integration"
+
+def route_after_qa(state: GraphState) -> str:
+    """After QA: PASS -> end, NEEDS_FIX and retries left -> coder, FAIL -> end."""
+    qa_report = state.get("qa_report")
+    if qa_report is None:
+        return "__end__"
+
+    verdict = qa_report.get("verdict", "FAIL")
+    qa_attempts = state.get("qa_attempts", 0)
+
+    if verdict == "PASS":
+        return "__end__"
+
+    if verdict == "NEEDS_FIX" and qa_attempts < MAX_QA_RETRIES:
+        return "coder"
+
+    return "__end__"

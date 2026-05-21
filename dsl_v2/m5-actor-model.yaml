@@ -1,0 +1,47 @@
+model_type: ACTOR
+version: "1.0"
+domain: "订单管理"
+
+actors:
+  - actorId: ACTOR-CUSTOMER
+    name: 客户
+    actorType: HUMAN
+    roles:
+      - ROLE-CUSTOMER
+
+  - actorId: ACTOR-PAYMENT-GATEWAY
+    name: 支付网关
+    actorType: EXTERNAL
+    externalContract:
+      protocol: REST
+      dataFormat: JSON
+      authMethod: OAuth2
+      timeoutMs: 30000
+      retryPolicy: RETRY-EXTERNAL-001
+
+roles:
+  - roleId: ROLE-CUSTOMER
+    name: 普通客户
+    permissions:
+      - PERM-ORDER-CREATE
+      - PERM-ORDER-PAY
+      - PERM-ORDER-CANCEL-OWN
+
+  - roleId: ROLE-ORDER-ADMIN
+    name: 订单管理员
+    inheritsFrom: [ROLE-CUSTOMER]
+    permissions:
+      - PERM-ORDER-CANCEL-ALL
+      - PERM-ORDER-REFUND
+
+permissions:
+  - permissionId: PERM-ORDER-PAY
+    targetType: BEHAVIOR
+    targetRef: Order_ConfirmPayment
+    dataScope: OWN
+    abacCondition: "actor.userId == order.customerId"
+
+  - permissionId: PERM-ORDER-CANCEL-ALL
+    targetType: BEHAVIOR
+    targetRef: Order_Cancel
+    dataScope: ALL

@@ -1,9 +1,0 @@
-com\example\demo\DemoApplication.class
-com\example\demo\service\OrderService.class
-com\example\demo\domain\Order.class
-com\example\demo\compensation\PayOrderCompensation.class
-com\example\demo\rule\DiscountRule.class
-com\example\demo\quality\PayOrderQualityProfile.class
-com\example\demo\workflow\OrderFlowOrchestrator.class
-com\example\demo\domain\OrderStatus.class
-com\example\demo\security\CustomerPermissions.class
